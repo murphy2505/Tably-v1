@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import StatCard from "../../components/loyalty/StatCard";
 import CustomerList from "../../components/loyalty/CustomerList";
 import CustomerCardOverlay from "../../components/customers/CustomerCardOverlay";

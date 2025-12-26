@@ -15,6 +15,9 @@ const transitions: Record<OrderStatus, OrderStatus[]> = {
   READY: ["COMPLETED", "CANCELLED"],
   COMPLETED: [],
   CANCELLED: [],
+  PARKED: [],
+  PAID: [],
+  VOIDED: [],
 };
 
 export default function OrderDetailPanel({ orderId, onClose, onChanged }: Props) {

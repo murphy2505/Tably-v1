@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { apiGetFloorplan, apiListTables, apiOpenOrAssignOrderToTable, apiSaveFloorplan, apiUpdateTable, type TableDTO } from "../api/pos/tables";
+import { apiUpdateOrder } from "../api/pos/orders";
 import { usePosSession } from "../stores/posSessionStore";
 
 export default function AreasPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { activeOrderId, setActiveOrderId } = usePosSession();
   const [tables, setTables] = useState<TableDTO[]>([]);
   const [layout, setLayout] = useState<any[]>([]);
@@ -13,6 +15,11 @@ export default function AreasPage() {
   const [error, setError] = useState<string | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [areaSavingId, setAreaSavingId] = useState<string | null>(null);
+  const [partyOpen, setPartyOpen] = useState(false);
+  const [partyName, setPartyName] = useState("");
+  const [partySize, setPartySize] = useState<string>("");
+  const [reservationAt, setReservationAt] = useState<string>("");
+  const [selectedTable, setSelectedTable] = useState<TableDTO | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -47,20 +54,70 @@ export default function AreasPage() {
   }, [tables]);
 
   async function handleClickTable(t: TableDTO) {
+    if (editMode) return;
+    setSelectedTable(t);
+    setPartyOpen(true);
+  }
+
+  async function confirmParty() {
+    if (!selectedTable) return;
+    const params = new URLSearchParams(location.search);
+    const pickForOrder = params.get("pickForOrder");
+    const returnTo = params.get("returnTo") || "/pos";
+    const name = partyName.trim();
+    const size = (partySize || "").trim();
+    const resAt = (reservationAt || "").trim();
+    const qs = new URLSearchParams();
+    if (pickForOrder) {
+      qs.set("pickForOrder", pickForOrder);
+      qs.set("pickedTableId", selectedTable.id);
+      if (name) qs.set("pickedPartyName", name);
+      if (size) qs.set("pickedPartySize", size);
+      if (resAt) qs.set("pickedReservationAt", resAt);
+      navigate(`${returnTo}?${qs.toString()}`, { replace: true });
+      setPartyOpen(false);
+      setSelectedTable(null);
+      setPartyName("");
+      setPartySize("");
+      setReservationAt("");
+      return;
+    }
     try {
-      if (t.openOrderId) {
-        setActiveOrderId(t.openOrderId);
+      if (selectedTable.openOrderId) {
+        setActiveOrderId(selectedTable.openOrderId);
+        // attach note if provided
+        const parts: string[] = [];
+        if (name) parts.push(`Naam: ${name}`);
+        if (size) parts.push(`Aantal: ${size}`);
+        if (resAt) parts.push(`Reservering: ${resAt}`);
+        if (parts.length > 0) {
+          try { await apiUpdateOrder(selectedTable.openOrderId, { note: parts.join(" • ") }); } catch {}
+        }
         navigate("/pos");
         return;
       }
-      const data = await apiOpenOrAssignOrderToTable(t.id);
+      const data = await apiOpenOrAssignOrderToTable(selectedTable.id);
       const orderId = data?.order?.id as string;
       if (orderId) {
+        // attach note if provided
+        const parts: string[] = [];
+        if (name) parts.push(`Naam: ${name}`);
+        if (size) parts.push(`Aantal: ${size}`);
+        if (resAt) parts.push(`Reservering: ${resAt}`);
+        if (parts.length > 0) {
+          try { await apiUpdateOrder(orderId, { note: parts.join(" • ") }); } catch {}
+        }
         setActiveOrderId(orderId);
         navigate("/pos");
       }
     } catch (e) {
       // ignore for MVP
+    } finally {
+      setPartyOpen(false);
+      setSelectedTable(null);
+      setPartyName("");
+      setPartySize("");
+      setReservationAt("");
     }
   }
 
@@ -176,6 +233,23 @@ export default function AreasPage() {
           </>
         )}
       </div>
+
+      {partyOpen && (
+        <div className="checkout-modal-overlay" onClick={() => setPartyOpen(false)}>
+          <div className="checkout-modal" onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, padding: 16, width: 420 }}>
+            <div style={{ display: "grid", gap: 10 }}>
+              <div style={{ fontWeight: 800 }}>Boek tafel {selectedTable?.name}</div>
+              <input className="orders-search" placeholder="Naam" value={partyName} onChange={(e) => setPartyName(e.target.value)} />
+              <input className="orders-search" placeholder="Aantal personen" value={partySize} onChange={(e) => setPartySize(e.target.value)} />
+              <input className="orders-search" placeholder="Reservering (datum/tijd)" value={reservationAt} onChange={(e) => setReservationAt(e.target.value)} />
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="btn" onClick={() => setPartyOpen(false)}>Annuleer</button>
+                <button className="btn primary" onClick={confirmParty}>OK</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

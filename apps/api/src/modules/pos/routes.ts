@@ -19,17 +19,26 @@ posRouter.get("/pos/tables", asyncHandler(async (req: Request, res: Response) =>
   }
 
   const tables = await (prisma as any).table.findMany({ where: { tenantId }, orderBy: [{ sortIndex: "asc" }, { name: "asc" }] });
-  const openOrders = await (prisma as any).order.findMany({ where: { tenantId, status: "OPEN", NOT: { tableId: null } }, select: { id: true, tableId: true } });
-  const openByTable = new Map<string, string>();
-  for (const o of openOrders) {
-    if (o.tableId) openByTable.set(o.tableId, o.id);
+  const openOrParkedOrders = await (prisma as any).order.findMany({ where: { tenantId, status: { in: ["OPEN","PARKED"] }, NOT: { tableId: null } }, select: { id: true, tableId: true, status: true } });
+  const openByTable = new Map<string, { id: string; status: string }>();
+  for (const o of openOrParkedOrders) {
+    if (!o.tableId) continue;
+    const prev = openByTable.get(o.tableId);
+    if (!prev) {
+      openByTable.set(o.tableId, { id: o.id, status: o.status });
+    } else {
+      // Prefer OPEN over PARKED when multiple
+      const next = prev.status === "OPEN" ? prev : o.status === "OPEN" ? { id: o.id, status: o.status } : prev;
+      openByTable.set(o.tableId, next);
+    }
   }
 
   const data = (tables as any[]).map((t: any) => {
     const isActive = activeOrderTableId && t.id === activeOrderTableId;
-    const openOrderId = openByTable.get(t.id);
-    const status = isActive ? "ACTIVE" : openOrderId ? "BUSY" : "FREE";
-    return { id: t.id, name: t.name, capacity: t.capacity, area: t.area, sortIndex: t.sortIndex, status, openOrderId: openOrderId ?? null };
+    const rec = openByTable.get(t.id);
+    const openOrderId = rec?.id ?? null;
+    const status = isActive ? "ACTIVE" : rec ? "BUSY" : "FREE";
+    return { id: t.id, name: t.name, capacity: t.capacity, area: t.area, sortIndex: t.sortIndex, status, openOrderId };
   });
   return res.json({ tables: data });
 }));
@@ -118,8 +127,16 @@ posRouter.post("/pos/tables/:id/open", asyncHandler(async (req: Request, res: Re
   const table = await (prisma as any).table.findFirst({ where: { id: tableId, tenantId } });
   if (!table) return notFound(res);
 
-  const open = await (prisma as any).order.findFirst({ where: { tenantId, tableId, status: "OPEN" }, include: { lines: true, customer: true, table: { select: { id: true, name: true } }, group: { select: { id: true, name: true } } } });
-  if (open) return res.json({ order: open });
+  const existing = await (prisma as any).order.findFirst({ where: { tenantId, tableId, status: { in: ["OPEN","PARKED"] } }, include: { lines: true, customer: true, table: { select: { id: true, name: true } }, group: { select: { id: true, name: true } } } });
+  if (existing) {
+    // If parked, reopen to OPEN when user taps table
+    if ((existing as any).status === "PARKED") {
+      const reopened = await (prisma as any).order.update({ where: { id: (existing as any).id }, data: { status: "OPEN" } });
+      const full = await (prisma as any).order.findFirst({ where: { id: reopened.id, tenantId }, include: { lines: true, customer: true, table: { select: { id: true, name: true } }, group: { select: { id: true, name: true } } } });
+      return res.json({ order: full });
+    }
+    return res.json({ order: existing });
+  }
 
   // create via orders create flow to issue draft numbers consistently
   const created = await (prisma as any).order.create({ data: { tenantId, status: "OPEN" as any, kind: "TRACKED" as any, tableId } });

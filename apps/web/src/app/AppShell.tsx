@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { NAV, filterByRole } from "./nav";
+import ToastHost from "../ui/ToastHost";
 
 export default function AppShell() {
   const [expanded, setExpanded] = useState(false);
@@ -10,6 +11,7 @@ export default function AppShell() {
 
   return (
     <div className={`app-shell ${expanded ? "rail-expanded" : "rail-collapsed"}`}>
+      <ToastHost />
       {/* Left rail */}
       <aside className="rail">
         <div className="rail-top">

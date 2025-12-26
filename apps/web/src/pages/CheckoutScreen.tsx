@@ -166,11 +166,11 @@ export default function CheckoutScreen() {
     try {
       setSubmitting(true);
       if (method === "PIN") {
-        await apiPayOrder(orderId, { method: "PIN", paymentRef: "PIN-STUB" });
+        await apiPayOrder(orderId!, { method: "PIN", paymentRef: "PIN-STUB" });
       } else if (method === "CASH") {
-        await apiPayOrder(orderId, { method: "CASH", cashReceivedCents: receivedCents });
+        await apiPayOrder(orderId!, { method: "CASH", cashReceivedCents: receivedCents });
       } else if (method === "GIFTCARD") {
-        await apiPayOrder(orderId, { method: "PIN", paymentRef: "GIFT-STUB" });
+        await apiPayOrder(orderId!, { method: "PIN", paymentRef: "GIFT-STUB" });
       } else if (method === "SUMUP") {
         try {
           console.log("[sumup] start", { lockedOrderId });

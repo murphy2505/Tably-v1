@@ -1,4 +1,4 @@
-import React from "react";
+ 
 import type { Product } from "../../api/pos/products";
 
 type Props = {

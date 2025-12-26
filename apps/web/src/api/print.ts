@@ -55,3 +55,12 @@ export async function apiPrintTestKind(kind: "RECEIPT" | "QR_CARD" | "KITCHEN" |
     throw new Error(msg);
   }
 }
+
+export async function apiOpenCashDrawer(): Promise<void> {
+  try {
+    await http.post(`/print/star/drawer-test`, {});
+  } catch (e: any) {
+    const msg = e?.response?.data?.error?.message || e?.message || "DRAWER_FAILED";
+    throw new Error(`Kassalade openen mislukt: ${msg}`);
+  }
+}

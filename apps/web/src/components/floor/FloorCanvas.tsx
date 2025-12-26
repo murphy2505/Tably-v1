@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FloorObject, ZoneSettings } from "../../lib/floor/types";
 import FloorObjectRenderer from "./FloorObjectRenderer";
 import { Rnd } from "react-rnd";
@@ -12,9 +12,11 @@ type Props = {
   tables: TableDTO[];
   selectedId?: string | null;
   onSelect?: (id: string | null) => void;
+  onRefreshTables?: () => Promise<void> | void;
+  onLinkTable?: (objId: string, tableId: string) => void;
 };
 
-export default function FloorCanvas({ mode, zoneSettings, objects, onObjectsChange, tables, selectedId, onSelect }: Props) {
+export default function FloorCanvas({ mode, zoneSettings, objects, onObjectsChange, tables, selectedId, onSelect, onRefreshTables, onLinkTable }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 1024, h: 768 });
   const baseW = zoneSettings.baseWidth || 1024;
@@ -48,7 +50,8 @@ export default function FloorCanvas({ mode, zoneSettings, objects, onObjectsChan
       {objects.map((obj) => {
         if (mode === "USE") {
           return (
-            <FloorObjectRenderer key={obj.id} obj={obj} scale={scale} mode={mode} zoneSettings={zoneSettings} tableById={tableById} />
+            <FloorObjectRenderer key={obj.id} obj={obj} scale={scale} mode={mode} zoneSettings={zoneSettings} tableById={tableById} onRefreshTables={onRefreshTables} onLinkTable={onLinkTable}
+            />
           );
         }
         // EDIT mode: RND wrappers

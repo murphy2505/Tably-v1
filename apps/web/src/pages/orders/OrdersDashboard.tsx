@@ -1,4 +1,3 @@
-import React from "react";
 import { useNavigate } from "react-router-dom";
 import StatCard from "../../components/loyalty/StatCard";
 import OrderCard from "../../components/orders/OrderCard";
@@ -39,7 +38,6 @@ export default function OrdersDashboard() {
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           <button className="btn" onClick={() => navigate("/pos")}>Nieuwe bon</button>
-          <button className="btn" onClick={() => navigate("/pos/areas")}>Plattegrond</button>
         </div>
       </div>
 
@@ -90,7 +88,6 @@ export default function OrdersDashboard() {
                 <div style={{ marginBottom: 8 }}>Geen open bestellingen</div>
                 <div style={{ display: "flex", justifyContent: "center", gap: 8 }}>
                   <button className="btn" onClick={() => navigate("/pos")}>Nieuwe bon</button>
-                  <button className="btn" onClick={() => navigate("/pos/areas")}>Plattegrond</button>
                 </div>
               </div>
             )}
@@ -121,9 +118,8 @@ export default function OrdersDashboard() {
           <div style={{ background: "#fff", borderRadius: 12, border: "1px solid #e5e7eb", padding: 12 }}>
             <div style={{ fontWeight: 800, marginBottom: 8 }}>Snelle acties</div>
             <div style={{ display: "grid", gap: 6 }}>
-              <button className="btn" onClick={() => navigate("/pos/areas")}>Plattegrond openen</button>
               <button className="btn" onClick={() => navigate("/pos")}>Nieuwe bon</button>
-              <button className="btn" onClick={() => alert("Klant zoeken — binnenkort beschikbaar")}>Klant zoeken</button>
+              <button className="btn" onClick={() => navigate("/customers")}>Klant zoeken</button>
             </div>
           </div>
 

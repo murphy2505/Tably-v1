@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
 import AppShell from "./app/AppShell";
+import TenantGate from "./app/TenantGate";
 import { App as PosView } from "./App";
 import { OrdersProvider } from "./stores/ordersStore";
 import { UiProvider } from "./stores/uiStore";
@@ -23,6 +24,7 @@ import AssortimentModifiers from "./pages/AssortimentModifiers";
 import CheckoutScreen from "./pages/CheckoutScreen";
 import OrdersDashboard from "./pages/orders/OrdersDashboard";
 import OrderDetailView from "./pages/orders/OrderDetailView";
+import TicketsPage from "./pages/orders/TicketsPage";
 import DayJournalPage from "./pages/DayJournalPage";
 import KdsScreen from "./pages/KdsScreen";
 
@@ -49,7 +51,8 @@ function KdsBoot() {
 
 root.render(
   <StrictMode>
-    <BrowserRouter>
+    <TenantGate>
+      <BrowserRouter>
       <PosSessionProvider>
         <OrdersProvider>
           <UiProvider>
@@ -57,7 +60,7 @@ root.render(
             <KdsBoot />
           <Routes>
           <Route path="/" element={<AppShell />}>
-            <Route index element={<Navigate to="/pos" replace />} />
+            <Route index element={<Navigate to="/orders" replace />} />
 
             {/* POS flow */}
             <Route path="pos" element={<PosView />} />
@@ -78,6 +81,7 @@ root.render(
               <Route index element={<OrdersDashboard />} />
               <Route path=":id" element={<OrderDetailView />} />
             </Route>
+            <Route path="tickets" element={<TicketsPage />} />
             <Route path="kds" element={<KdsScreen />} />
             <Route path="day-journal" element={<DayJournalPage />} />
 
@@ -108,18 +112,19 @@ root.render(
             </Route>
             {/* Back-compat redirects */}
             <Route path="settings/printers" element={<Navigate to="/settings/hardware/printers" replace />} />
-            <Route path="settings/floorplan" element={<Navigate to="/pos/areas" replace />} />
+            <Route path="settings/floorplan" element={<Navigate to="/tables" replace />} />
             {/* back-compat for old tables route */}
             <Route path="pos/tables" element={<Navigate to="/tables" replace />} />
             <Route path="web" element={<WebshopStatusDemo />} />
 
-            <Route path="*" element={<Navigate to="/pos" replace />} />
+            <Route path="*" element={<Navigate to="/orders" replace />} />
           </Route>
           </Routes>
           </KdsProvider>
           </UiProvider>
         </OrdersProvider>
       </PosSessionProvider>
-    </BrowserRouter>
+      </BrowserRouter>
+    </TenantGate>
   </StrictMode>
 );

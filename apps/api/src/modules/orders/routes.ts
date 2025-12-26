@@ -121,17 +121,16 @@ ordersRouter.post("/core/orders/:id/void", asyncHandler(async (req, res) => {
   return res.json({ order: updated });
 }));
 
-// PARK quick order: set status=PARKED; only for QUICK in OPEN and no payments
+// PARK order: set status=PARKED; allowed in OPEN and no payments (QUICK or TRACKED)
 ordersRouter.post("/core/orders/:id/park", asyncHandler(async (req, res) => {
   const tenantId = getTenantIdFromRequest(req);
   if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
   const id = String(req.params.id);
   const ord = await prisma.order.findFirst({ where: { id, tenantId }, include: { lines: true } });
   if (!ord) return notFound(res);
-  const isQuick = (ord as any).kind === "QUICK";
   const allowedStatus = ord.status === ("OPEN" as any);
   const noPayments = !ord.paidAt;
-  if (!isQuick || !allowedStatus || !noPayments) {
+  if (!allowedStatus || !noPayments) {
     return res.status(409).json({ error: { message: "CANNOT_PARK_ORDER" } });
   }
   const Body = z.object({ label: z.string().max(64).optional() }).optional();
@@ -330,6 +329,20 @@ ordersRouter.get("/core/orders", asyncHandler(async (req, res) => {
     orderBy: { createdAt: "desc" },
     take: 200,
     include: { lines: true, customer: true },
+  });
+  return res.json({ orders });
+}));
+
+// Tickets list: OPEN + PARKED, most recent first
+ordersRouter.get("/core/orders/tickets", asyncHandler(async (req, res) => {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
+
+  const orders = await prisma.order.findMany({
+    where: { tenantId, status: { in: ["OPEN", "PARKED"] as any } as any },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+    include: { lines: true, customer: true, table: { select: { id: true, name: true } } },
   });
   return res.json({ orders });
 }));

@@ -1,4 +1,3 @@
-import React from "react";
 import type { Zone } from "../../lib/floor/types";
 
 type Props = {

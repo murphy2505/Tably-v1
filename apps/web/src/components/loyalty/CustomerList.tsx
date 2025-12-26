@@ -1,4 +1,4 @@
-import React from "react";
+ 
 import type { CustomerDTO } from "../../api/loyalty";
 
 type Props = {

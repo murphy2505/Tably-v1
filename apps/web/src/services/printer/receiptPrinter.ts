@@ -27,7 +27,7 @@ export async function printReceipt(payload: ReceiptPrintPayload): Promise<void> 
   const { device, printer, ip, port } = openEscposNetworkPrinter();
   const width = payload.width ?? 42;
 
-  const bodyLines =
+  const bodyLines: string[] =
     payload.items?.length
       ? formatReceiptLines(payload.items, width)
       : safeLines(payload.lines || []);
@@ -66,14 +66,14 @@ export async function printReceipt(payload: ReceiptPrintPayload): Promise<void> 
         if (payload.headerLines?.length) {
           printer.align("LT");
           printer.style("NORMAL");
-          payload.headerLines.forEach((l) => printer.text(safeText(l)));
+          payload.headerLines.forEach((l: string) => printer.text(safeText(l)));
           printer.drawLine();
         }
 
         // ===== BODY =====
         printer.align("LT");
         printer.style("NORMAL");
-        bodyLines.forEach((l) => printer.text(l));
+        bodyLines.forEach((l: string) => printer.text(l));
 
         printer.drawLine();
 
@@ -85,7 +85,7 @@ export async function printReceipt(payload: ReceiptPrintPayload): Promise<void> 
 
         if (payload.vatLines?.length) {
           printer.style("NORMAL");
-          payload.vatLines.forEach((l) => printer.text(safeText(l)));
+          payload.vatLines.forEach((l: string) => printer.text(safeText(l)));
         }
 
         printer.drawLine();
@@ -94,7 +94,7 @@ export async function printReceipt(payload: ReceiptPrintPayload): Promise<void> 
         if (payload.footerLines?.length) {
           printer.align("CT");
           printer.style("NORMAL");
-          payload.footerLines.forEach((l) => printer.text(safeText(l)));
+          payload.footerLines.forEach((l: string) => printer.text(safeText(l)));
         }
 
         // ===== CUT =====

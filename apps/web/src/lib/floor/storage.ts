@@ -18,9 +18,9 @@ function key(zoneId: string, suffix: string) {
 export function loadZoneSettings(zoneId: string): ZoneSettings {
   try {
     const raw = window.localStorage.getItem(key(zoneId, "settings"));
-    return raw ? JSON.parse(raw) : { backgroundTint: "#f9fafb", gridEnabled: true, snapEnabled: true, showAmountsOnTables: true, showNamesOnTables: false, defaultTableShape: "RECT", baseWidth: 1024, baseHeight: 768 };
+    return raw ? JSON.parse(raw) : { backgroundTint: "#f9fafb", gridEnabled: true, snapEnabled: true, showAmountsOnTables: true, showNamesOnTables: false, defaultTableShape: "RECT", baseWidth: 1024, baseHeight: 768, quickAttachWithoutPopup: true };
   } catch {
-    return { backgroundTint: "#f9fafb", gridEnabled: true, snapEnabled: true, showAmountsOnTables: true, showNamesOnTables: false, defaultTableShape: "RECT", baseWidth: 1024, baseHeight: 768 };
+    return { backgroundTint: "#f9fafb", gridEnabled: true, snapEnabled: true, showAmountsOnTables: true, showNamesOnTables: false, defaultTableShape: "RECT", baseWidth: 1024, baseHeight: 768, quickAttachWithoutPopup: true };
   }
 }
 

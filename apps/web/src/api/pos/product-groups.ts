@@ -10,7 +10,7 @@ export type ProductGroupDTO = {
 };
 
 function clientConfig(): AxiosRequestConfig {
-  const tenantId = import.meta.env.VITE_DEFAULT_TENANT_ID || "cafetaria-centrum";
+  const tenantId = (import.meta as any).env?.VITE_DEFAULT_TENANT_ID || "cafetaria-centrum";
   return { headers: { "x-tenant-id": tenantId } };
 }
 

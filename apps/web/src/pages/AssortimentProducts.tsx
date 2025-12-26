@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { apiListProducts, type Product } from "../../api/pos/products";
+import { apiListProducts, type Product } from "../api/pos/products";
 
 function euro(cents: number) {
   return new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(

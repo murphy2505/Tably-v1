@@ -7,6 +7,7 @@ export type ZoneSettings = {
   defaultTableShape?: "RECT" | "ROUND";
   baseWidth?: number; // canvas reference width used when saving
   baseHeight?: number; // canvas reference height used when saving
+  quickAttachWithoutPopup?: boolean; // tap to attach and go to POS
 };
 
 export type Zone = {

@@ -40,6 +40,8 @@ export type OrderDTO = {
     phoneE164?: string | null;
     loyalty?: { id: string; points: number } | null;
   } | null;
+  table?: { id: string; name: string } | null;
+  note?: string | null;
 };
 
 export async function apiTransitionOrder(orderId: string, to: OrderStatus): Promise<OrderDTO> {
@@ -50,6 +52,11 @@ export async function apiTransitionOrder(orderId: string, to: OrderStatus): Prom
 export async function apiListOrders(params?: { status?: OrderStatus }): Promise<{ orders: OrderDTO[] }> {
   const qs = params?.status ? `?status=${encodeURIComponent(params.status)}` : "";
   const res = await http.get<{ orders: OrderDTO[] }>(`/core/orders${qs}`);
+  return res.data;
+}
+
+export async function apiListTickets(): Promise<{ orders: OrderDTO[] }> {
+  const res = await http.get<{ orders: OrderDTO[] }>(`/core/orders/tickets`);
   return res.data;
 }
 
@@ -117,7 +124,7 @@ export async function apiUnlinkCustomerFromOrder(orderId: string): Promise<Order
 }
 
 // Update order context (e.g., orderType)
-export async function apiUpdateOrder(orderId: string, patch: Partial<{ orderType: string; tableId: string | null; customerId: string | null }>): Promise<OrderDTO> {
+export async function apiUpdateOrder(orderId: string, patch: Partial<{ orderType: string; tableId: string | null; customerId: string | null; note: string | null; pickupAt: string | null }>): Promise<OrderDTO> {
   const res = await http.put<{ order: OrderDTO }>(`/core/orders/${orderId}`, patch as any);
   return res.data.order;
 }

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { OrderDTO } from "../../api/pos/orders";
 import { contextLabel, minutesOpen, itemsPreview, euro } from "../../lib/orders/search";
 import { useNavigate } from "react-router-dom";
@@ -60,46 +60,48 @@ export default function OrderCard({ order }: Props) {
     }
   }
 
+  const customerSecondary = order.customer?.name || order.customer?.phoneE164 || "";
   return (
     <div
       className="order-card"
       onClick={() => navigate(`/orders/${order.id}`)}
       style={{
         background: "#fff",
-        borderRadius: 12,
+        borderRadius: 16,
         border: "1px solid #e5e7eb",
-        padding: 12,
+        padding: 16,
         display: "grid",
-        gridTemplateColumns: "1.8fr 1.4fr auto",
+        gridTemplateColumns: "2fr 1fr auto",
         alignItems: "center",
-        gap: 8,
+        gap: 12,
         cursor: "pointer",
       }}
     >
-      {/* LEFT */}
+      {/* LEFT: Primary + Secondary context */}
       <div style={{ minWidth: 0 }}>
-        <div style={{ fontWeight: 800, color: "#111827", overflow: "hidden", textOverflow: "ellipsis" }}>{ctx}</div>
-        <div style={{ color: "#6b7280", fontSize: 12 }}>
-          Bon {order.receiptLabel || order.id.slice(-6)} • {new Date(order.createdAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })} • {mins} min
+        <div style={{ fontWeight: 900, color: "#0f172a", overflow: "hidden", textOverflow: "ellipsis", fontSize: 18 }}>{ctx}</div>
+        <div style={{ color: "#64748b", fontSize: 13, display: "flex", gap: 8, alignItems: "center" }}>
+          {customerSecondary && (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span role="img" aria-label="customer">👤</span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{customerSecondary}</span>
+            </span>
+          )}
+          <span>• Bon {order.receiptLabel || order.id.slice(-6)}</span>
+          <span>• {new Date(order.createdAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</span>
+          <span>• {mins} min</span>
         </div>
       </div>
 
-      {/* MIDDLE */}
-      <div style={{ color: "#374151", fontSize: 13, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
+      {/* MIDDLE: calm items preview */}
+      <div style={{ color: "#334155", fontSize: 13, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>
         {count} items • {names.join(", ")}
       </div>
 
-      {/* RIGHT */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }} onClick={(e) => e.stopPropagation()}>
+      {/* RIGHT: status + total */}
+      <div style={{ display: "flex", alignItems: "center", gap: 10 }} onClick={(e) => e.stopPropagation()}>
         {statusPill()}
-        <div style={{ fontWeight: 800, fontVariantNumeric: "tabular-nums" }}>{total}</div>
-        <div style={{ position: "relative" }}>
-          <button className="btn" disabled={busy} onClick={() => onQuick("open")}>
-            …
-          </button>
-          {/* quick menu: simple inline buttons for now */}
-          {/* Future: popover menu */}
-        </div>
+        <div style={{ fontWeight: 900, fontVariantNumeric: "tabular-nums", color: "#111827" }}>{total}</div>
       </div>
     </div>
   );

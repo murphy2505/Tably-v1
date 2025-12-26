@@ -1,4 +1,3 @@
-import React from "react";
 import type { CategoryDTO } from "../../api/pos/categories";
 
 type Props = {

@@ -8,7 +8,7 @@ const http = axios.create({
   withCredentials: true,
 });
 
-function getTenantId(): string | null {
+export function getTenantId(): string | null {
   let tenantId: string | null = null;
   try {
     if (typeof window !== "undefined" && window.localStorage) {
@@ -20,7 +20,6 @@ function getTenantId(): string | null {
   } catch {}
   const fromEnv = (import.meta as any).env?.VITE_DEFAULT_TENANT_ID || null;
   tenantId = tenantId || fromEnv;
-  if ((import.meta as any).env?.DEV && !tenantId) tenantId = "cafetaria-centrum";
   return tenantId;
 }
 

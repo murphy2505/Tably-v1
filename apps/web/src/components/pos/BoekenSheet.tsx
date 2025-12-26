@@ -49,7 +49,8 @@ export default function BoekenSheet({
             onClick={async () => {
               const id = await ensureRealOrderIfNeeded("BOOK_TAKEAWAY");
               onSetDraftContext({ orderType: "TAKEAWAY" });
-              navigate(`/orders/${id}`);
+              // Stay in POS per 2026 flow
+              navigate(`/pos`);
             }}
           >
             <div className="order-row-title">Boek als afhaal</div>

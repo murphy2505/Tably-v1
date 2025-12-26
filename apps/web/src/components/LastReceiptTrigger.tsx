@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { apiGetLastCompletedOrder, type OrderDTO } from "../api/pos/orders";
 
-type Props = { variant?: "header" | "bottombar" };
+type Props = { variant?: "header" | "bottombar" | "floating" };
 
 export default function LastReceiptTrigger({ variant = "floating" }: Props) {
   const [open, setOpen] = useState(false);
