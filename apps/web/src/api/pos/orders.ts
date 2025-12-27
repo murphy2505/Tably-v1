@@ -18,6 +18,12 @@ export type OrderDTO = {
   id: string;
   kind?: OrderKind;
   status: OrderStatus;
+  // New order-first fields (Phase 1 backend)
+  type?: "LOS" | "TAKEAWAY" | string | null;
+  source?: "POS" | "WEBSHOP" | string | null;
+  paymentIntent?: "DIRECT" | "PAY_LATER" | string | null;
+  paymentStatus?: "UNPAID" | "PAID" | string | null;
+  label?: string | null;
   createdAt: string;
   sentAt?: string | null;
   inPrepAt?: string | null;
@@ -41,6 +47,9 @@ export type OrderDTO = {
     loyalty?: { id: string; points: number } | null;
   } | null;
   table?: { id: string; name: string } | null;
+  // Legacy alias sometimes present from server
+  orderType?: string | null;
+  tableId?: string | null;
   note?: string | null;
 };
 
@@ -70,7 +79,7 @@ export async function apiGetLastCompletedOrder(): Promise<OrderDTO> {
   return res.data.order;
 }
 
-export async function apiCreateOrder(payload?: { tableId?: string | null }): Promise<OrderDTO> {
+export async function apiCreateOrder(payload?: Partial<{ type: string; source: string; tableId?: string | null; customerId?: string | null; note?: string | null }>): Promise<OrderDTO> {
   const res = await http.post<{ order: OrderDTO }>(`/core/orders`, payload ?? {});
   return res.data.order;
 }
@@ -92,10 +101,7 @@ export async function apiVoidOrder(orderId: string, reason?: string): Promise<Or
   return res.data.order;
 }
 
-export async function apiParkOrder(orderId: string, label?: string): Promise<OrderDTO> {
-  const res = await http.post<{ order: OrderDTO }>(`/core/orders/${orderId}/park`, { label });
-  return res.data.order;
-}
+// Removed: parking/hold flow (Phase 3) — frontend no longer triggers PARKED
 
 export async function apiCancelOrder(orderId: string, reason: string): Promise<OrderDTO> {
   const res = await http.post<{ order: OrderDTO }>(`/core/orders/${orderId}/cancel`, { reason });
@@ -124,7 +130,7 @@ export async function apiUnlinkCustomerFromOrder(orderId: string): Promise<Order
 }
 
 // Update order context (e.g., orderType)
-export async function apiUpdateOrder(orderId: string, patch: Partial<{ orderType: string; tableId: string | null; customerId: string | null; note: string | null; pickupAt: string | null }>): Promise<OrderDTO> {
+export async function apiUpdateOrder(orderId: string, patch: Partial<{ orderType: string; tableId: string | null; customerId: string | null; note: string | null; pickupAt: string | null; paymentIntent: "DIRECT" | "PAY_LATER"; paymentStatus: "UNPAID" | "PAID" }>): Promise<OrderDTO> {
   const res = await http.put<{ order: OrderDTO }>(`/core/orders/${orderId}`, patch as any);
   return res.data.order;
 }

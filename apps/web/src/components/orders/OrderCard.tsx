@@ -3,7 +3,7 @@ import type { OrderDTO } from "../../api/pos/orders";
 import { contextLabel, minutesOpen, itemsPreview, euro } from "../../lib/orders/search";
 import { useNavigate } from "react-router-dom";
 import { usePosSession } from "../../stores/posSessionStore";
-import { apiCancelOrder, apiParkOrder } from "../../api/pos/orders";
+import { apiCancelOrder } from "../../api/pos/orders";
 
 type Props = {
   order: OrderDTO;
@@ -21,18 +21,15 @@ export default function OrderCard({ order }: Props) {
   function statusPill() {
     const s = (order.status || "OPEN").toUpperCase();
     const label =
-      s === "OPEN" ? "Open" :
-      s === "PARKED" ? "Hold" :
+      s === "OPEN" || s === "PARKED" ? "Open" :
       s === "SENT" || s === "IN_PREP" ? "Bevestigd" :
       s === "READY" ? "Gereed" : s;
     const bg =
-      s === "OPEN" ? "#d1fae5" :
-      s === "PARKED" ? "#f3f4f6" :
+      s === "OPEN" || s === "PARKED" ? "#d1fae5" :
       s === "READY" ? "#fde68a" :
       s === "SENT" || s === "IN_PREP" ? "#bfdbfe" : "#e5e7eb";
     const fg =
-      s === "OPEN" ? "#065f46" :
-      s === "PARKED" ? "#374151" :
+      s === "OPEN" || s === "PARKED" ? "#065f46" :
       s === "READY" ? "#92400e" :
       s === "SENT" || s === "IN_PREP" ? "#1e40af" : "#374151";
     return <span style={{ background: bg, color: fg, borderRadius: 999, padding: "2px 8px", fontSize: 12 }}>{label}</span>;
@@ -46,10 +43,6 @@ export default function OrderCard({ order }: Props) {
       } else if (action === "continue") {
         setActiveOrderId(order.id);
         navigate("/pos");
-      } else if (action === "hold") {
-        await apiParkOrder(order.id);
-      } else if (action === "unhold") {
-        // no explicit unhold — re-open by transitioning? leave as stub
       } else if (action === "cancel") {
         await apiCancelOrder(order.id, "Geannuleerd via dashboard");
       } else if (action === "move" || action === "link" || action === "merge") {

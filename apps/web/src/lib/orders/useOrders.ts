@@ -13,10 +13,12 @@ export type OrdersState = {
   refresh: () => Promise<void>;
   stats: {
     openCount: number;
-    tablesCount: number;
-    nameCount: number;
+    tablesOpenCount: number;
+    nameOpenCount: number;
     kitchenCount: number;
-    takeawayCount: number;
+    afhaalOpenCount: number;
+    payLaterOpenCount: number;
+    webshopOpenCount: number;
   };
   filtered: OrderDTO[];
   mostRecent: OrderDTO | null;
@@ -29,7 +31,7 @@ export function useOrders(): OrdersState {
   const [search, setSearch] = useState<string>(() => localStorage.getItem("orders.search") || "");
   const [filter, setFilter] = useState<OrderFilterKind>(() => {
     const raw = (localStorage.getItem("orders.filter") as OrderFilterKind) || "ALLE";
-    const allowed: OrderFilterKind[] = ["ALLE", "OPEN", "HOLD", "CONFIRMED", "READY"];
+    const allowed: OrderFilterKind[] = ["ALLE", "OPEN", "CONFIRMED", "READY"];
     return allowed.includes(raw) ? raw : "ALLE";
   });
 
@@ -49,7 +51,7 @@ export function useOrders(): OrdersState {
     setLoading(true);
     setError(null);
     try {
-      const statuses: Array<"OPEN" | "PARKED" | "SENT" | "IN_PREP" | "READY"> = ["OPEN", "PARKED", "SENT", "IN_PREP", "READY"];
+      const statuses: Array<"OPEN" | "PARKED" | "SENT" | "IN_PREP" | "READY"> = ["OPEN", "PARKED", "SENT", "IN_PREP", "READY"]; // include PARKED but treat as OPEN in UI
       const results: OrderDTO[] = [];
       for (const s of statuses) {
         const res = await apiListOrders({ status: s });
@@ -72,16 +74,29 @@ export function useOrders(): OrdersState {
   useEffect(() => { refresh(); }, []);
 
   const stats = useMemo(() => {
-    const openCount = orders.filter((o) => (o.status || "OPEN") === "OPEN").length;
-    const tablesCount = orders.filter((o: any) => !!(o.tableId || o.table)).length;
-    const nameCount = orders.filter((o) => !!o.customer).length;
-    const kitchenCount = orders.filter((o) => o.status === "SENT" || o.status === "IN_PREP").length;
-    const takeawayCount = orders.filter((o: any) => {
+    const isOpenLike = (o: OrderDTO) => {
       const s = (o.status || "OPEN").toUpperCase();
-      const isTakeaway = (o.orderType || "WALKIN").toUpperCase() === "TAKEAWAY";
-      return isTakeaway && (s === "OPEN" || s === "PARKED");
+      return s === "OPEN" || s === "PARKED"; // normalize PARKED as OPEN in UI
+    };
+    const openCount = orders.filter(isOpenLike).length;
+    const tablesOpenCount = orders.filter((o: any) => isOpenLike(o) && !!(o.tableId || o.table)).length;
+    const nameOpenCount = orders.filter((o) => isOpenLike(o) && !!o.customer).length;
+    const kitchenCount = orders.filter((o) => o.status === "SENT" || o.status === "IN_PREP").length;
+    const afhaalOpenCount = orders.filter((o: any) => {
+      const t = ((o.type || o.orderType || "").toString().toUpperCase());
+      return isOpenLike(o) && (t === "TAKEAWAY" || t === "AFHAAL");
     }).length;
-    return { openCount, tablesCount, nameCount, kitchenCount, takeawayCount };
+    const payLaterOpenCount = orders.filter((o: any) => {
+      const intent = (o.paymentIntent || "").toString().toUpperCase();
+      const pstat = (o.paymentStatus || "UNPAID").toString().toUpperCase();
+      return isOpenLike(o) && intent === "PAY_LATER" && pstat === "UNPAID";
+    }).length;
+    const webshopOpenCount = orders.filter((o: any) => {
+      const t = ((o.type || o.orderType || "").toString().toUpperCase());
+      const src = ((o.source || "").toString().toUpperCase());
+      return isOpenLike(o) && (t === "ONLINE" || src === "WEB" || src === "WEBSHOP");
+    }).length;
+    return { openCount, tablesOpenCount, nameOpenCount, kitchenCount, afhaalOpenCount, payLaterOpenCount, webshopOpenCount };
   }, [orders]);
 
   const filtered = useMemo(() => orders.filter((o) => matchesQuery(o, search) && filterKind(o, filter)), [orders, search, filter]);

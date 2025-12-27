@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useOrders, type OrderLine } from "./stores/ordersStore";
-import { apiCreateOrder, apiAddOrderLine, apiGetOrder, apiTransitionOrder, apiDeleteOrder, apiVoidOrder, apiParkOrder, apiCancelOrder, type OrderDTO, apiLinkCustomerToOrder, apiUpdateOrder } from "./api/pos/orders";
+import { apiCreateOrder, apiAddOrderLine, apiGetOrder, apiTransitionOrder, apiDeleteOrder, apiCancelOrder, type OrderDTO, apiLinkCustomerToOrder, apiUpdateOrder } from "./api/pos/orders";
 import { usePosSession } from "./stores/posSessionStore";
 import LastReceiptTrigger from "./components/LastReceiptTrigger";
 import { fetchActivePosMenu } from "./api/pos";
@@ -19,6 +19,7 @@ import TableActionsSheet from "./components/pos/TableActionsSheet";
 import { apiBookOrder } from "./api/pos/tables";
 import { apiDetachTable } from "./api/pos/orders";
 import { LogOut, UserPlus } from "lucide-react";
+import { deriveOrderTitle, deriveOrderChips, normalizeOrder } from "./lib/orders/bonheader";
 
 function formatEuro(cents: number): string {
   return new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(cents / 100);
@@ -109,8 +110,6 @@ export function App() {
   const [moreOpen, setMoreOpen] = useState(false);
   const [testDrawerOpen, setTestDrawerOpen] = useState(false);
   const [breakSubmitting, setBreakSubmitting] = useState(false);
-  const [breakReason, setBreakReason] = useState("");
-  const [breakLabel, setBreakLabel] = useState("");
   const { sentCount, refreshCounts } = useKds();
   useEffect(() => {
     if (!toast) return;
@@ -128,9 +127,10 @@ export function App() {
 
   function syncLocalStoreFromOrder(ord: OrderDTO) {
     try {
-      setCurrentOrder(ord.id);
+      const normalized = normalizeOrder(ord);
+      setCurrentOrder(normalized.id);
       clearCurrentOrder();
-      const lines = ord.lines ?? [];
+      const lines = normalized.lines ?? [];
       for (const line of lines) {
         addLine(line.id, line.title, line.priceCents, line.qty);
       }
@@ -162,9 +162,70 @@ export function App() {
     if (existing) return existing;
     const created = await apiCreateOrder();
     setActiveOrderId(created.id);
-    setActiveOrder(created);
+    setActiveOrder(normalizeOrder(created));
     syncLocalStoreFromOrder(created);
     return created.id;
+  }
+
+  // Order-first Afhaal action according to Phase 4 rules
+  async function markAfhaal() {
+    try {
+      if (activeOrderId && activeOrder) {
+        const hasLines = (activeOrder.lines?.length || 0) > 0;
+        if (!hasLines) {
+          const updated = await apiUpdateOrder(activeOrderId, { type: "AFHAAL" } as any);
+          setActiveOrder(normalizeOrder(updated));
+          syncLocalStoreFromOrder(updated);
+          return;
+        }
+        const created = await apiCreateOrder({ type: "AFHAAL", source: "POS" });
+        setActiveOrderId(created.id);
+        setActiveOrder(normalizeOrder(created));
+        syncLocalStoreFromOrder(created);
+        return;
+      }
+      const created = await apiCreateOrder({ type: "AFHAAL", source: "POS" });
+      setActiveOrderId(created.id);
+      setActiveOrder(normalizeOrder(created));
+      syncLocalStoreFromOrder(created);
+    } catch (e) {
+      const msg = (e as any)?.message || "Afhaal instellen mislukt";
+      setToast(msg);
+    }
+  }
+
+  // Toggle Pay-later intent for AFHAAL/DELIVERY
+  async function togglePayLater() {
+    if (!activeOrderId || !activeOrder) return;
+    try {
+      const current = (activeOrder.paymentIntent || "DIRECT") as string;
+      if (current === "PAY_LATER") {
+        const updated = await apiUpdateOrder(activeOrderId, { paymentIntent: "DIRECT" } as any);
+        setActiveOrder(normalizeOrder(updated));
+        syncLocalStoreFromOrder(updated);
+      } else {
+        const updated = await apiUpdateOrder(activeOrderId, { paymentIntent: "PAY_LATER", paymentStatus: "UNPAID" } as any);
+        setActiveOrder(normalizeOrder(updated));
+        syncLocalStoreFromOrder(updated);
+      }
+    } catch (e) {
+      const msg = (e as any)?.message || "Betaal later toggelen mislukt";
+      setToast(msg);
+    }
+  }
+
+  // Set pickup time (minutes from now) or clear when mins <= 0
+  async function setPickupAtMinutes(mins: number) {
+    if (!activeOrderId) return;
+    try {
+      const iso = mins > 0 ? new Date(Date.now() + mins * 60_000).toISOString() : null;
+      const updated = await apiUpdateOrder(activeOrderId, { pickupAt: iso } as any);
+      setActiveOrder(normalizeOrder(updated));
+      syncLocalStoreFromOrder(updated);
+    } catch (e) {
+      const msg = (e as any)?.message || "Afhaal tijd instellen mislukt";
+      setToast(msg);
+    }
   }
 
   async function ensureRealOrderIfNeeded(reason: string): Promise<string> {
@@ -217,9 +278,9 @@ export function App() {
       }
       // No modifiers: create on first tap if needed, then add
       const targetOrderId = await ensureRealOrderIfNeeded("LINE_ADDED");
-      const updated = await apiAddOrderLine(targetOrderId, pid, 1, undefined, item.id);
-      setActiveOrder(updated);
-      syncLocalStoreFromOrder(updated);
+          const updated = await apiAddOrderLine(targetOrderId, pid, 1, undefined, item.id);
+          setActiveOrder(normalizeOrder(updated));
+          syncLocalStoreFromOrder(updated);
     } catch (e) {
       console.warn("addItemToOrder failed", e);
     }
@@ -239,7 +300,7 @@ export function App() {
           // Boot validation: only keep OPEN/PARKED as active; otherwise clear
           const s = (ord.status || "OPEN").toUpperCase();
           if (s === "OPEN" || s === "PARKED") {
-            setActiveOrder(ord);
+            setActiveOrder(normalizeOrder(ord));
             syncLocalStoreFromOrder(ord);
           } else {
             clearActiveOrder();
@@ -267,7 +328,7 @@ export function App() {
       if (hasOnlyTableId) {
         try {
           const ord = await apiGetOrder(activeOrderId);
-          setActiveOrder(ord);
+          setActiveOrder(normalizeOrder(ord));
           syncLocalStoreFromOrder(ord);
         } catch {}
       }
@@ -449,42 +510,29 @@ export function App() {
 
           {/* Right column: bon + actions */}
           <aside className="pos-right">
-            <div className="bon-header">
+              <div className="bon-header">
               <div className="bon-header-top">
-                {(() => {
-                  const label = activeOrder?.receiptLabel || activeOrder?.draftLabel;
-                  const tname = (activeOrder as any)?.table?.name as string | undefined;
-                  return label ? (
-                    <div className="bon-title-number">Bon {label}{tname ? ` • Tafel ${tname}` : ""}</div>
-                  ) : (
-                    <div className="bon-title">Bon{tname ? ` • Tafel ${tname}` : ""}</div>
-                  );
-                })()}
+                <div className={activeOrder?.label ? "bon-title-number" : "bon-title"}>{deriveOrderTitle(activeOrder ?? null)}</div>
                 <div className="bon-actions" style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    {(() => {
-                      const tname = (activeOrder as any)?.table?.name as string | undefined;
-                      return tname ? (
-                        <span
-                          title={`Tafel ${tname}`}
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 6,
-                            padding: "4px 8px",
-                            borderRadius: 999,
-                            background: "#eef2ff",
-                            color: "#1f2937",
-                            border: "1px solid #e5e7eb",
-                            fontSize: 12,
-                            cursor: "pointer",
-                          }}
-                          onClick={() => setTableActionsOpen(true)}
-                        >
-                          <span aria-hidden>🪑</span>
-                          <span>{tname}</span>
-                        </span>
-                      ) : null;
-                    })()}
+                  {deriveOrderChips(activeOrder ?? null).map((c) => (
+                    <span
+                      key={c.key}
+                      className="chip"
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: 6,
+                        padding: "4px 8px",
+                        borderRadius: 999,
+                        background: "#fff",
+                        color: "#1f2937",
+                        border: "1px solid #e5e7eb",
+                        fontSize: 12,
+                      }}
+                    >
+                      {c.label}
+                    </span>
+                  ))}
                   <span className={`status-chip ${statusClass}`}>{statusLabel}</span>
                   <button
                     className="btn"
@@ -573,70 +621,13 @@ export function App() {
 
             <div className="actions">
               <div className="action-buttons">
-                {/* 2026: ultra-simple action bar */}
-                <div style={{ display: "flex", gap: 8 }}>
-                  <button className="btn danger" onClick={() => setBreakOpen(true)}>Breek af</button>
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      if (activeOrderId) navigate("/tables?pickForOrder=1&returnTo=/pos", { state: { pickFlow: true } });
-                      else navigate("/tables");
-                    }}
-                  >
-                    Tafel
-                  </button>
-                  <button
-                    className="btn"
-                    onClick={async () => {
-                      try {
-                        const linesCount = activeOrder?.lines?.length || 0;
-                        if (!linesCount) {
-                          clearActiveOrder();
-                          setActiveOrder(null);
-                          return;
-                        }
-                        const id = await ensureActiveOrderCreated();
-                        await apiParkOrder(id, (activeOrder?.draftLabel || undefined));
-                        clearActiveOrder();
-                        setActiveOrder(null);
-                        navigate("/pos");
-                      } catch (e) {
-                        const msg = (e as any)?.response?.data?.message || (e as any)?.message || "Parkeren mislukt";
-                        setToast(msg);
-                      }
-                    }}
-                    disabled={!activeOrder}
-                  >
-                    Parkeer
-                  </button>
-                  <button
-                    className="btn success"
-                    onClick={() => activeOrderId && navigate("/checkout", { state: { orderId: activeOrderId } })}
-                    disabled={!activeOrder || (activeOrder.lines ?? []).length === 0}
-                  >
-                    Uitchecken
-                  </button>
-                </div>
-              </div>
-            </div>
-          </aside>
-        </div>
-      </div>
-      {breakOpen && (
-        <div className="checkout-modal-overlay" onClick={() => !breakSubmitting && setBreakOpen(false)}>
-          <div className="checkout-modal" onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, padding: 16 }}>
-            {(() => {
-              const kind = (activeOrder as any)?.kind || "QUICK";
-              const lines = activeOrder?.lines?.length || 0;
-              if (kind === "QUICK" && lines === 0) {
-                return (
-                  <div style={{ display: "grid", gap: 12 }}>
-                    <div style={{ fontWeight: 800 }}>Lege bon verwijderen?</div>
-                    <div className="order-row-meta">De lege quick-bon wordt verwijderd. Er wordt direct een nieuwe bon gestart.</div>
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button className="btn" onClick={() => setBreakOpen(false)} disabled={breakSubmitting}>Annuleer</button>
-                      <button className="btn danger" disabled={breakSubmitting} onClick={async () => {
-                        if (!activeOrderId) return;
+                {/* Phase 3: Scanfie-style CTAs — only Breek af + Betaal */}
+                  <button className="btn afhaal" onClick={markAfhaal}>Afhaal</button>
+                  <button className="btn danger" onClick={() => {
+                    if (!activeOrderId) return;
+                    const hasLines = (activeOrder?.lines?.length || 0) > 0;
+                    if (!hasLines) {
+                      (async () => {
                         try {
                           setBreakSubmitting(true);
                           await apiDeleteOrder(activeOrderId);
@@ -649,115 +640,71 @@ export function App() {
                           setBreakSubmitting(false);
                           setBreakOpen(false);
                         }
-                      }}>Verwijder en start nieuw</button>
-                    </div>
-                  </div>
-                );
-              }
-              if (kind === "QUICK" && lines > 0) {
+                      })();
+                    } else {
+                      setBreakOpen(true);
+                    }
+                  }}>Breek af</button>
+                  <button
+                    className="btn success"
+                    onClick={() => activeOrderId && navigate("/checkout", { state: { orderId: activeOrderId } })}
+                    disabled={!activeOrder || (activeOrder.lines ?? []).length === 0}
+                  >
+                    Betaal
+                  </button>
+              </div>
+              {/* Subchips: only for AFHAAL (and DELIVERY) */}
+              {(() => {
+                const t = ((activeOrder?.type || (activeOrder as any)?.orderType || "") as string).toUpperCase();
+                const show = t === "AFHAAL" || t === "DELIVERY";
+                if (!show) return null;
+                const isPayLater = (activeOrder?.paymentIntent || "DIRECT") === "PAY_LATER";
                 return (
-                  <div style={{ display: "grid", gap: 12 }}>
-                    <div style={{ fontWeight: 800 }}>Quick-bon afsluiten</div>
-                    <div className="order-row-meta">Kies om weg te gooien of te parkeren als concept.</div>
-                    <div style={{ display: "grid", gap: 8 }}>
-                      <button className="btn danger" disabled={breakSubmitting} onClick={async () => {
-                        if (!activeOrderId) return;
-                        try {
-                          setBreakSubmitting(true);
-                          await apiVoidOrder(activeOrderId, breakReason || undefined);
-                          const created = await apiCreateOrder();
-                          setActiveOrderId(created.id);
-                          setActiveOrder(created);
-                        } catch (e) {
-                          setToast("Weggooien mislukt");
-                        } finally {
-                          setBreakSubmitting(false);
-                          setBreakOpen(false);
-                          setBreakReason("");
-                        }
-                      }}>Weggooien</button>
-                      <div style={{ display: "grid", gap: 6 }}>
-                        <input className="orders-search" placeholder="Conceptlabel (optioneel)" value={breakLabel} onChange={(e) => setBreakLabel(e.target.value)} />
-                        <button className="btn" disabled={breakSubmitting} onClick={async () => {
-                          if (!activeOrderId) return;
-                          try {
-                            setBreakSubmitting(true);
-                            await apiParkOrder(activeOrderId, breakLabel || undefined);
-                            const created = await apiCreateOrder();
-                            setActiveOrderId(created.id);
-                            setActiveOrder(created);
-                          } catch (e) {
-                            const msg = (e as any)?.response?.data?.message || (e as any)?.message || "Parkeren mislukt";
-                            setToast(msg);
-                          } finally {
-                            setBreakSubmitting(false);
-                            setBreakOpen(false);
-                            setBreakLabel("");
-                          }
-                        }}>Parkeren als concept</button>
-                      </div>
-                      <button className="btn" onClick={() => setBreakOpen(false)} disabled={breakSubmitting}>Annuleer</button>
-                    </div>
+                  <div className="action-subchips">
+                    <button className={`chip ${isPayLater ? "active" : ""}`} onClick={togglePayLater}>Betaal later</button>
+                    <button className="chip" onClick={() => setPickupAtMinutes(0)}>Nu</button>
+                    <button className="chip" onClick={() => setPickupAtMinutes(10)}>+10</button>
+                    <button className="chip" onClick={() => setPickupAtMinutes(20)}>+20</button>
+                    <button className="chip" onClick={() => setPickupAtMinutes(30)}>+30</button>
                   </div>
                 );
-              }
-              // TRACKED flow
-              return (
-                <div style={{ display: "grid", gap: 12 }}>
-                  <div style={{ fontWeight: 800 }}>Bestelling annuleren</div>
-                  <input className="orders-search" placeholder="Reden (verplicht)" value={breakReason} onChange={(e) => setBreakReason(e.target.value)} />
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <button className="btn" onClick={() => setBreakOpen(false)} disabled={breakSubmitting}>Annuleer</button>
-                    <button className="btn danger" disabled={breakSubmitting || breakReason.trim().length === 0} onClick={async () => {
-                      if (!activeOrderId) return;
-                      try {
-                        setBreakSubmitting(true);
-                        await apiCancelOrder(activeOrderId, breakReason.trim());
-                        const created = await apiCreateOrder();
-                        setActiveOrderId(created.id);
-                        setActiveOrder(created);
-                      } catch (e) {
-                        setToast("Annuleren mislukt");
-                      } finally {
-                        setBreakSubmitting(false);
-                        setBreakOpen(false);
-                        setBreakReason("");
-                      }
-                    }}>Annuleer bestelling</button>
-                  </div>
-                </div>
-              );
-            })()}
+              })()}
+            </div>
+          </aside>
+        </div>
+      </div>
+      {breakOpen && (
+        <div className="checkout-modal-overlay" onClick={() => !breakSubmitting && setBreakOpen(false)}>
+          <div className="checkout-modal" onClick={(e) => e.stopPropagation()} style={{ background: "#fff", borderRadius: 12, padding: 16 }}>
+            <div style={{ display: "grid", gap: 12 }}>
+              <div style={{ fontWeight: 800 }}>Bestelling annuleren?</div>
+              <div className="order-row-meta">Bevestig om de bon te annuleren.</div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="btn" onClick={() => setBreakOpen(false)} disabled={breakSubmitting}>Annuleer</button>
+                <button className="btn danger" disabled={breakSubmitting} onClick={async () => {
+                  if (!activeOrderId) return;
+                  try {
+                    setBreakSubmitting(true);
+                    await apiCancelOrder(activeOrderId, "Geannuleerd via POS");
+                    const created = await apiCreateOrder();
+                    setActiveOrderId(created.id);
+                    setActiveOrder(created);
+                  } catch (e) {
+                    setToast("Annuleren mislukt");
+                  } finally {
+                    setBreakSubmitting(false);
+                    setBreakOpen(false);
+                  }
+                }}>Bevestig</button>
+              </div>
+            </div>
           </div>
         </div>
       )}
 
       {/* POS Bottom Bar */}
       <div className="pos-bottombar">
-        <button
-          className="bar-btn"
-          onClick={async () => {
-            try {
-              const linesCount = activeOrder?.lines?.length || 0;
-              if (!linesCount) {
-                clearActiveOrder();
-                setActiveOrder(null);
-                return;
-              }
-              const id = await ensureActiveOrderCreated();
-              await apiParkOrder(id, (activeOrder?.draftLabel || undefined));
-              clearActiveOrder();
-              setActiveOrder(null);
-              navigate("/pos");
-            } catch (e) {
-              const msg = (e as any)?.response?.data?.message || (e as any)?.message || "Parkeren mislukt";
-              setToast(msg);
-            }
-          }}
-          disabled={!activeOrder || (activeOrder.lines?.length || 0) === 0}
-        >
-          Parkeer
-        </button>
+        {/* Removed: Parkeer (Phase 3) */}
         <button
           className="bar-btn"
           onClick={async () => {
@@ -874,21 +821,7 @@ export function App() {
           Tafel
         </button>
 
-        <button
-          className="bar-btn"
-          onClick={async () => {
-            try {
-              if (activeOrderId) {
-                const updated = await apiUpdateOrder(activeOrderId, { orderType: "TAKEAWAY" });
-                setActiveOrder(updated);
-                // Stay in POS context after marking as TAKEAWAY
-                navigate(`/pos`);
-                return;
-              }
-              setDraftContext((prev) => ({ ...prev, orderType: "TAKEAWAY" }));
-            } catch {}
-          }}
-        >Afhaal</button>
+        <button className="bar-btn afhaal" onClick={markAfhaal}>Afhaal</button>
 
         <button className="bar-btn" onClick={() => navigate("/kds")}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>

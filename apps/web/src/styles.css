@@ -573,6 +573,15 @@ body {
   border-top: 1px solid #e5e7eb;
 }
 
+/* Small chips row under main action buttons */
+.action-subchips {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
 /* Numpad */
 .numpad {
   display: grid;
@@ -595,7 +604,7 @@ body {
 
 .action-buttons {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 8px;
 }
 
@@ -614,6 +623,16 @@ body {
 .btn.primary { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
 .btn.primary:hover { background: #dbeafe; }
 
+/* Afhaal soft purple variant */
+.btn.afhaal {
+  background: #F3E8FF; /* soft purple */
+  border-color: #E9D5FF;
+  color: #5b21b6;
+}
+.btn.afhaal:hover {
+  background: #EDE7FF;
+}
+
 
 .bar-btn{
   height: 52px;
@@ -628,6 +647,16 @@ body {
 .bar-btn:hover{ background:#f9fafb; }
 .bar-btn:disabled{ opacity:0.55; cursor:not-allowed; }
 .bar-btn.ghost{ background:#f3f4f6; }
+
+/* Afhaal variant for bottom bar */
+.bar-btn.afhaal {
+  background: #F3E8FF;
+  border-color: #E9D5FF;
+  color: #5b21b6;
+}
+.bar-btn.afhaal:hover {
+  background: #EDE7FF;
+}
 
 /* =========================
    Modal

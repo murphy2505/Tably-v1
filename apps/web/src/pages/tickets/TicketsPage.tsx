@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { apiListTickets, apiDevResetOrders, type OrderDTO } from "../../api/pos/orders";
+import { deriveOrderTitle, deriveOrderChips } from "../../lib/orders/bonheader";
 import { usePosSession } from "../../stores/posSessionStore";
 
 function euro(cents: number | undefined | null): string {
@@ -25,10 +26,12 @@ export default function TicketsPage() {
   const [devResetting, setDevResetting] = useState(false);
   const [devMessage, setDevMessage] = useState<string | null>(null);
 
-  const filter = useMemo(() => {
-    const params = new URLSearchParams(location.search);
-    return (params.get("filter") || "all").toLowerCase();
-  }, [location.search]);
+  const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
+  const filter = useMemo(() => (params.get("filter") || "all").toLowerCase(), [params]);
+  const typeFilter = useMemo(() => (params.get("type") || "").toUpperCase(), [params]);
+  const sourceFilter = useMemo(() => (params.get("source") || "").toUpperCase(), [params]);
+  const intentFilter = useMemo(() => (params.get("intent") || "").toUpperCase(), [params]);
+  const statusFilter = useMemo(() => (params.get("status") || "").toUpperCase(), [params]);
 
   useEffect(() => {
     let cancelled = false;
@@ -49,24 +52,45 @@ export default function TicketsPage() {
 
   const filtered = useMemo(() => {
     let arr = tickets || [];
-    // Filter by tab
+    // Primary legacy filters
     if (filter === "tables") arr = arr.filter((o: any) => !!(o.table || o.tableId));
     if (filter === "name") arr = arr.filter((o: any) => !!(o.customer || (o.note && o.note.length > 0)));
-    if (filter === "takeaway") arr = arr.filter((o: any) => (o as any).orderType === "TAKEAWAY");
+    if (filter === "takeaway") arr = arr.filter((o: any) => ((o as any).type || (o as any).orderType || "").toUpperCase() === "TAKEAWAY" || ((o as any).type || "").toUpperCase() === "AFHAAL");
+    // New advanced filters
+    if (typeFilter) {
+      const tf = typeFilter;
+      arr = arr.filter((o: any) => {
+        const t = ((o.type || o.orderType || "").toString().toUpperCase());
+        if (tf === "TER_PLAATSE") return !!(o.table || o.tableId);
+        return t === tf;
+      });
+    }
+    if (sourceFilter) {
+      const sf = sourceFilter;
+      arr = arr.filter((o: any) => ((o.source || "").toString().toUpperCase()) === sf || (sf === "WEB" && ((o.source || "").toString().toUpperCase() === "WEBSHOP")));
+    }
+    if (intentFilter) {
+      const inf = intentFilter;
+      arr = arr.filter((o: any) => ((o.paymentIntent || "").toString().toUpperCase()) === inf);
+    }
+    if (statusFilter) {
+      const sf = statusFilter;
+      arr = arr.filter((o: any) => {
+        const s = ((o.status || "OPEN").toString().toUpperCase());
+        if (sf === "OPEN") return s === "OPEN" || s === "PARKED"; // normalize PARKED
+        return s === sf;
+      });
+    }
     // Search filter
     const q = search.trim().toLowerCase();
     if (q) {
       arr = arr.filter((o: any) => {
-        const label = (o.draftLabel || o.receiptLabel || "").toLowerCase();
+        const label = (o.label || o.draftLabel || o.receiptLabel || "").toLowerCase();
         const tableName = (o.table?.name || "").toLowerCase();
         const customerName = (o.customer?.name || "").toLowerCase();
+        const customerPhone = (o.customer?.phoneE164 || "").toLowerCase();
         const note = (o.note || "").toLowerCase();
-        return (
-          label.includes(q) ||
-          tableName.includes(q) ||
-          customerName.includes(q) ||
-          note.includes(q)
-        );
+        return label.includes(q) || tableName.includes(q) || customerName.includes(q) || customerPhone.includes(q) || note.includes(q);
       });
     }
     // Sort newest first
@@ -76,7 +100,7 @@ export default function TicketsPage() {
       return tb - ta;
     });
     return arr;
-  }, [tickets, filter, search]);
+  }, [tickets, filter, search, typeFilter, sourceFilter, intentFilter, statusFilter]);
 
   return (
     <div className="page" style={{ padding: 0, height: "100%", display: "flex", flexDirection: "column" }}>
@@ -86,14 +110,18 @@ export default function TicketsPage() {
           <button className="btn" onClick={() => navigate("/pos")}>← Terug</button>
           <h1 style={{ margin: 0 }}>Bonnen</h1>
           <div style={{ display: "flex", gap: 8, marginLeft: 8 }}>
-            <button className={`chip ${filter === "all" ? "active" : ""}`} onClick={() => navigate("/tickets?filter=all")}>Alle</button>
-            <button className={`chip ${filter === "tables" ? "active" : ""}`} onClick={() => navigate("/tickets?filter=tables")}>Tafels</button>
-            <button className={`chip ${filter === "name" ? "active" : ""}`} onClick={() => navigate("/tickets?filter=name")}>Op naam</button>
-            <button className={`chip ${filter === "takeaway" ? "active" : ""}`} onClick={() => navigate("/tickets?filter=takeaway")}>Afhaal</button>
+              <button className={`chip ${(filter === "all" && !typeFilter && !sourceFilter && !intentFilter && !statusFilter) ? "active" : ""}`} onClick={() => navigate("/tickets?filter=all")}>Alle</button>
+              <button className={`chip ${typeFilter === "AFHAAL" || filter === "takeaway" ? "active" : ""}`} onClick={() => navigate("/tickets?type=AFHAAL")}>Afhaal</button>
+              <button className={`chip ${typeFilter === "TER_PLAATSE" ? "active" : ""}`} onClick={() => navigate("/tickets?type=TER_PLAATSE")}>Tafels</button>
+              <button className={`chip ${typeFilter === "LOS" ? "active" : ""}`} onClick={() => navigate("/tickets?type=LOS")}>Los</button>
+              <button className={`chip ${typeFilter === "DELIVERY" ? "active" : ""}`} onClick={() => navigate("/tickets?type=DELIVERY")}>Bezorging</button>
+              <button className={`chip ${typeFilter === "ONLINE" ? "active" : ""}`} onClick={() => navigate("/tickets?type=ONLINE")}>Webshop</button>
+              <button className={`chip ${filter === "name" ? "active" : ""}`} onClick={() => navigate("/tickets?filter=name")}>Op naam</button>
+              <button className={`chip ${intentFilter === "PAY_LATER" ? "active" : ""}`} onClick={() => navigate("/tickets?intent=PAY_LATER")}>Pay-later</button>
           </div>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <input className="orders-search" placeholder="Zoek bon, tafel, naam…" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <input className="orders-search" placeholder="Zoek label, tafel, naam, telefoon, notitie…" value={search} onChange={(e) => setSearch(e.target.value)} />
           {(((import.meta as any)?.env?.PROD) !== true) && (
             <button className="btn danger" disabled={devResetting} onClick={async () => {
               if (!confirm("Weet je zeker?")) return;
@@ -131,16 +159,15 @@ export default function TicketsPage() {
         {!loading && !error && filtered.length === 0 && (
           <div style={{ padding: 16, color: "#6b7280" }}>Geen bonnen gevonden</div>
         )}
-        <div style={{ display: "grid" }}>
+          <div style={{ display: "grid" }}>
           {filtered.map((o) => {
             const created = o.createdAt ? new Date(o.createdAt) : null;
             const createdLabel = created ? created.toLocaleString("nl-NL", { dateStyle: "short", timeStyle: "short" }) : "";
-            const statusLabel = (o.status || "OPEN").toUpperCase() === "PARKED" ? "Concept" : "Open";
+            const s = (o.status || "OPEN").toUpperCase();
+            const statusLabel = s === "OPEN" || s === "PARKED" ? "Open" : s;
             const total = euro(toTotal(o));
-            const tableBadge = o.table ? `Tafel: ${o.table.name}` : null;
-            const nameBadge = o.customer?.name || null;
-            const noteBadge = o.note ? (o.note.length > 40 ? `${o.note.slice(0, 40)}…` : o.note) : null;
-            const takeaway = (o as any).orderType === "TAKEAWAY";
+            const title = deriveOrderTitle(o);
+            const chips = deriveOrderChips(o);
             return (
               <button key={o.id}
                 className="ticket-row"
@@ -149,12 +176,11 @@ export default function TicketsPage() {
               >
                 <div style={{ display: "grid", gap: 4 }}>
                   <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <span style={{ fontWeight: 800 }}>{o.draftLabel || o.receiptLabel || o.id.slice(0, 8)}</span>
+                    <span style={{ fontWeight: 800 }}>{title}</span>
                     <span style={{ fontSize: 12, color: "#6b7280" }}>{statusLabel}</span>
-                    {tableBadge && <span style={{ fontSize: 12, background: "#eef2ff", color: "#1d4ed8", padding: "2px 6px", borderRadius: 999 }}>{tableBadge}</span>}
-                    {nameBadge && <span style={{ fontSize: 12, background: "#ecfeff", color: "#0e7490", padding: "2px 6px", borderRadius: 999 }}>{nameBadge}</span>}
-                    {noteBadge && <span style={{ fontSize: 12, background: "#fef3c7", color: "#92400e", padding: "2px 6px", borderRadius: 999 }}>{noteBadge}</span>}
-                    {takeaway && <span style={{ fontSize: 12, background: "#f0fdf4", color: "#166534", padding: "2px 6px", borderRadius: 999 }}>Afhaal</span>}
+                    {chips.map((c) => (
+                      <span key={c.key} style={{ fontSize: 12, background: "#fff", color: "#1f2937", padding: "2px 6px", borderRadius: 999, border: "1px solid #e5e7eb" }}>{c.label}</span>
+                    ))}
                   </div>
                   <div style={{ fontSize: 12, color: "#6b7280" }}>{createdLabel}</div>
                 </div>

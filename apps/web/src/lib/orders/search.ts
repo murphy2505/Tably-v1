@@ -3,7 +3,6 @@ import type { OrderDTO } from "../../api/pos/orders";
 export type OrderFilterKind =
   | "ALLE"
   | "OPEN"
-  | "HOLD"
   | "CONFIRMED"
   | "READY";
 
@@ -39,8 +38,10 @@ export function contextLabel(o: OrderDTO): string {
 
 export function filterKind(o: OrderDTO, f: OrderFilterKind): boolean {
   if (f === "ALLE") return true;
-  if (f === "OPEN") return (o.status || "OPEN") === "OPEN";
-  if (f === "HOLD") return (o.status || "OPEN") === "PARKED";
+  if (f === "OPEN") {
+    const s = (o.status || "OPEN").toUpperCase();
+    return s === "OPEN" || s === "PARKED"; // treat parked as open in UI
+  }
   if (f === "CONFIRMED") return (o.status === "SENT" || o.status === "IN_PREP");
   if (f === "READY") return o.status === "READY";
   return true;

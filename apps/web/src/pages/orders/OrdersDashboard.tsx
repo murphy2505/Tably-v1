@@ -7,7 +7,6 @@ import type { OrderFilterKind } from "../../lib/orders/search";
 const FILTERS: { key: OrderFilterKind; label: string }[] = [
   { key: "ALLE", label: "Alle" },
   { key: "OPEN", label: "Open" },
-  { key: "HOLD", label: "Hold" },
   { key: "CONFIRMED", label: "Bevestigd" },
   { key: "READY", label: "Gereed" },
 ];
@@ -46,15 +45,21 @@ export default function OrdersDashboard() {
         <button className="btn" onClick={() => navigate("/tickets?filter=all")} style={{ all: "unset", cursor: "pointer" }}>
           <StatCard title="Open bonnen" value={stats.openCount} />
         </button>
-        <button className="btn" onClick={() => navigate("/tickets?filter=tables")} style={{ all: "unset", cursor: "pointer" }}>
-          <StatCard title="Tafels bezet" value={stats.tablesCount} />
+        <button className="btn" onClick={() => navigate("/tickets?type=TER_PLAATSE")} style={{ all: "unset", cursor: "pointer" }}>
+          <StatCard title="Tafels bezet" value={stats.tablesOpenCount} />
         </button>
         <button className="btn" onClick={() => navigate("/tickets?filter=name")} style={{ all: "unset", cursor: "pointer" }}>
-          <StatCard title="Op naam" value={stats.nameCount} />
+          <StatCard title="Op naam" value={stats.nameOpenCount} />
         </button>
         <StatCard title="Bevestigd" value={stats.kitchenCount} />
-        <button className="btn" onClick={() => navigate("/tickets?filter=takeaway")} style={{ all: "unset", cursor: "pointer" }}>
-          <StatCard title="Afhaal" value={stats.takeawayCount} />
+        <button className="btn" onClick={() => navigate("/tickets?type=AFHAAL")} style={{ all: "unset", cursor: "pointer" }}>
+          <StatCard title="Afhaal" value={stats.afhaalOpenCount} />
+        </button>
+        <button className="btn" onClick={() => navigate("/tickets?intent=PAY_LATER")} style={{ all: "unset", cursor: "pointer" }}>
+          <StatCard title="Pay-later" value={stats.payLaterOpenCount} />
+        </button>
+        <button className="btn" onClick={() => navigate("/tickets?type=ONLINE")} style={{ all: "unset", cursor: "pointer" }}>
+          <StatCard title="Webshop" value={stats.webshopOpenCount} />
         </button>
       </div>
 
