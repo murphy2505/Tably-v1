@@ -21,12 +21,20 @@ floorplanRouter.get("/core/floorplan", asyncHandler(async (req, res) => {
 floorplanRouter.put("/core/floorplan", asyncHandler(async (req, res) => {
   const tenantId = getTenantIdFromRequest(req);
   if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
-  const Body = z.object({ name: z.string().min(1).optional(), data: z.any() });
+  const Body = z.object({ name: z.string().min(1).optional(), data: z.any(), version: z.number().int().nonnegative() });
   const parsed = Body.safeParse(req.body);
   if (!parsed.success) return validationError(res, parsed.error.issues);
 
   const existing = await prisma.floorplan.findFirst({ where: { tenantId } });
-  const nextVersion = ((existing as any)?.version ?? 1) + 1;
+  // Optimistic locking: require matching version, otherwise return 409 with latest
+  const currentVersion = (existing as any)?.version ?? 1;
+  if (existing && parsed.data.version !== currentVersion) {
+    return res.status(409).json({
+      error: { message: "VERSION_CONFLICT", expected: parsed.data.version, latest: currentVersion },
+      floorplan: { id: existing.id, tenantId, name: existing.name, version: currentVersion, data: (existing as any).data ?? (existing as any).layoutJson ?? [] }
+    });
+  }
+  const nextVersion = currentVersion + 1;
   const payload: any = { data: parsed.data.data, version: nextVersion };
   if (parsed.data.name) payload.name = parsed.data.name;
 

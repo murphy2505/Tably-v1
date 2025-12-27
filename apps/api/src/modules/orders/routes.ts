@@ -123,7 +123,12 @@ ordersRouter.post("/core/orders/:id/void", asyncHandler(async (req, res) => {
 
 // PARK endpoint disabled for order-first 2026 refactor (Phase 1)
 ordersRouter.post("/core/orders/:id/park", asyncHandler(async (req, res) => {
-  return res.status(410).json({ error: { message: "PARK_DEPRECATED" } });
+  return res.status(410).json({
+    error: {
+      message: "PARK_DEPRECATED",
+      hint: "Use PUT /core/orders/:id to set type/source/paymentIntent or update context",
+    }
+  });
 }));
 
 // CANCEL tracked order: set status=CANCELLED; only for TRACKED in OPEN/PARKED and no payments
@@ -216,7 +221,8 @@ ordersRouter.post("/core/orders", asyncHandler(async (req, res) => {
         kind: (parsed.data?.kind ?? "QUICK") as any,
         tableId: (parsed.data?.tableId ?? undefined) as any,
         // New fields with safe defaults
-        type: (parsed.data?.type ?? ((parsed.data?.tableId ? "TER_PLAATSE" : "LOS") as any)) as any,
+        // Policy: UI sets type explicitly (AFHAAL / TER_PLAATSE / LOS). Default fallback = LOS.
+        type: (parsed.data?.type ?? ("LOS" as any)) as any,
         source: (parsed.data?.source ?? "POS") as any,
         paymentStatus: (parsed.data?.paymentStatus ?? "UNPAID") as any,
         paymentIntent: (parsed.data?.paymentIntent ?? "DIRECT") as any,

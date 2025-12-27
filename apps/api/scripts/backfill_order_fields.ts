@@ -11,7 +11,7 @@ async function run() {
     const updatedSource = await prisma.order.updateMany({ where: { tenantId, source: null as any }, data: { source: "POS" as any } });
     const updatedPI = await prisma.order.updateMany({ where: { tenantId, paymentIntent: null as any }, data: { paymentIntent: "DIRECT" as any } });
     const updatedPS = await prisma.order.updateMany({ where: { tenantId, paymentStatus: null as any }, data: { paymentStatus: "UNPAID" as any } });
-    console.log(`[backfill] updates`, { type: updatedType.count, source: updatedSource.count, paymentIntent: updatedPI.count, paymentStatus: updatedPS.count });
+    console.log(`[backfill] counts`, { tenantId, typeUpdated: updatedType.count, sourceUpdated: updatedSource.count, paymentIntentUpdated: updatedPI.count, paymentStatusUpdated: updatedPS.count });
   }
   console.log("[backfill] done");
 }
