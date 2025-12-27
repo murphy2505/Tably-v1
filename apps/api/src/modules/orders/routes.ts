@@ -88,7 +88,7 @@ ordersRouter.delete("/core/orders/:id", asyncHandler(async (req, res) => {
   if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
   const id = String(req.params.id);
   const ord = await prisma.order.findFirst({ where: { id, tenantId }, include: { lines: true } });
-  if (!ord) return notFound(res);
+  if (!ord) return res.status(404).json({ message: "ORDER_NOT_FOUND" });
   const isQuick = (ord as any).kind === "QUICK";
   const deletableStatus = ord.status === ("OPEN" as any) || ord.status === ("PARKED" as any);
   const noPayments = !ord.paidAt;
@@ -121,25 +121,9 @@ ordersRouter.post("/core/orders/:id/void", asyncHandler(async (req, res) => {
   return res.json({ order: updated });
 }));
 
-// PARK order: set status=PARKED; allowed in OPEN and no payments (QUICK or TRACKED)
+// PARK endpoint disabled for order-first 2026 refactor (Phase 1)
 ordersRouter.post("/core/orders/:id/park", asyncHandler(async (req, res) => {
-  const tenantId = getTenantIdFromRequest(req);
-  if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
-  const id = String(req.params.id);
-  const ord = await prisma.order.findFirst({ where: { id, tenantId }, include: { lines: true } });
-  if (!ord) return notFound(res);
-  const allowedStatus = ord.status === ("OPEN" as any);
-  const noPayments = !ord.paidAt;
-  if (!allowedStatus || !noPayments) {
-    return res.status(409).json({ error: { message: "CANNOT_PARK_ORDER" } });
-  }
-  const Body = z.object({ label: z.string().max(64).optional() }).optional();
-  const parsed = Body.safeParse(req.body);
-  if (!parsed.success) return validationError(res, parsed.error.issues);
-  const label = parsed.data?.label ?? null;
-  const updated = await prisma.order.update({ where: { id }, data: { status: "PARKED" as any, draftLabel: label } });
-  sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, updatedAt: new Date().toISOString() });
-  return res.json({ order: updated });
+  return res.status(410).json({ error: { message: "PARK_DEPRECATED" } });
 }));
 
 // CANCEL tracked order: set status=CANCELLED; only for TRACKED in OPEN/PARKED and no payments
@@ -211,13 +195,35 @@ ordersRouter.post("/core/orders", asyncHandler(async (req, res) => {
   const tenantId = getTenantIdFromRequest(req);
   if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
 
-  const Body = z.object({ tableId: z.string().nullable().optional(), kind: z.enum(["QUICK","TRACKED"]).optional() }).optional();
+  const Body = z.object({
+    tableId: z.string().nullable().optional(),
+    kind: z.enum(["QUICK","TRACKED"]).optional(),
+    type: z.enum(["LOS","AFHAAL","TER_PLAATSE","DELIVERY","ONLINE"]).optional(),
+    source: z.enum(["POS","PHONE","WEB","QR","KIOSK"]).optional(),
+    paymentIntent: z.enum(["DIRECT","PAY_LATER","INVOICE","DEPOSIT"]).optional(),
+    paymentStatus: z.enum(["UNPAID","PAID"]).optional(),
+    label: z.string().optional(),
+  }).optional();
   const parsed = Body.safeParse(req.body);
   if (!parsed.success) return validationError(res, parsed.error.issues);
 
   const now = new Date();
   const order = await prisma.$transaction(async (tx) => {
-    const created = await tx.order.create({ data: { tenantId, status: "OPEN" as any, kind: (parsed.data?.kind ?? "QUICK") as any, tableId: (parsed.data?.tableId ?? undefined) as any }, include: { lines: true } });
+    const created = await tx.order.create({
+      data: {
+        tenantId,
+        status: "OPEN" as any,
+        kind: (parsed.data?.kind ?? "QUICK") as any,
+        tableId: (parsed.data?.tableId ?? undefined) as any,
+        // New fields with safe defaults
+        type: (parsed.data?.type ?? ((parsed.data?.tableId ? "TER_PLAATSE" : "LOS") as any)) as any,
+        source: (parsed.data?.source ?? "POS") as any,
+        paymentStatus: (parsed.data?.paymentStatus ?? "UNPAID") as any,
+        paymentIntent: (parsed.data?.paymentIntent ?? "DIRECT") as any,
+        label: parsed.data?.label ?? null,
+      },
+      include: { lines: true },
+    });
     const withDraft = await issueDraftNumberTx(tx as any, tenantId, created.id, now);
     return withDraft;
   });
@@ -381,7 +387,14 @@ ordersRouter.put("/core/orders/:id", asyncHandler(async (req, res) => {
   if (!existing) return notFound(res);
 
   const Body = z.object({
+    // Legacy alias
     orderType: z.string().optional(),
+    // New fields
+    type: z.enum(["LOS","AFHAAL","TER_PLAATSE","DELIVERY","ONLINE"]).optional(),
+    source: z.enum(["POS","PHONE","WEB","QR","KIOSK"]).optional(),
+    paymentIntent: z.enum(["DIRECT","PAY_LATER","INVOICE","DEPOSIT"]).optional(),
+    paymentStatus: z.enum(["UNPAID","PAID"]).optional(),
+    label: z.string().nullable().optional(),
     tableId: z.string().nullable().optional(),
     customerId: z.string().nullable().optional(),
     pickupAt: z.string().nullable().optional(),
@@ -391,7 +404,13 @@ ordersRouter.put("/core/orders/:id", asyncHandler(async (req, res) => {
   if (!parsed.success) return validationError(res, parsed.error.issues);
 
   const patch: any = {};
-  if (parsed.data.orderType !== undefined) patch.orderType = parsed.data.orderType;
+  // Legacy alias mapping: orderType -> type
+  if (parsed.data.orderType !== undefined && !parsed.data.type) patch.type = parsed.data.orderType as any;
+  if (parsed.data.type !== undefined) patch.type = parsed.data.type as any;
+  if (parsed.data.source !== undefined) patch.source = parsed.data.source as any;
+  if (parsed.data.paymentIntent !== undefined) patch.paymentIntent = parsed.data.paymentIntent as any;
+  if (parsed.data.paymentStatus !== undefined) patch.paymentStatus = parsed.data.paymentStatus as any;
+  if (Object.prototype.hasOwnProperty.call(parsed.data, "label")) patch.label = parsed.data.label as any;
   if (parsed.data.tableId !== undefined) patch.tableId = parsed.data.tableId as any;
   if (parsed.data.customerId !== undefined) patch.customerId = parsed.data.customerId as any;
   if (parsed.data.pickupAt !== undefined) patch.pickupAt = parsed.data.pickupAt as any;

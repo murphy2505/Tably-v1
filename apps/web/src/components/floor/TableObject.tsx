@@ -32,6 +32,7 @@ export default function TableObject({ obj, scale, mode, zoneSettings, tableInfo,
   const [partyName, setPartyName] = useState("");
   const [partySize, setPartySize] = useState<string>("");
   const [reservationAt, setReservationAt] = useState<string>("");
+  const tapLockRef = React.useRef(false);
   const shape = (obj.meta?.shape || zoneSettings.defaultTableShape || "RECT");
   const label = obj.label || (tableInfo?.name ? tableInfo.name : obj.tableId || "Tafel");
 
@@ -81,8 +82,18 @@ export default function TableObject({ obj, scale, mode, zoneSettings, tableInfo,
     console.info(msg);
   }
 
-  async function onTap() {
-    if (mode !== "USE") return;
+  async function onTap(e?: React.MouseEvent<HTMLDivElement> | React.PointerEvent<HTMLDivElement>) {
+    // Stop event bubbling and default to avoid parent handlers and duplicate clicks
+    try {
+      e?.stopPropagation?.();
+      e?.preventDefault?.();
+    } catch {}
+
+    // Tap-lock to guarantee single action per user tap
+    if (tapLockRef.current) return;
+    tapLockRef.current = true;
+    try {
+      if (mode !== "USE") return;
     const tenant = getTenantId();
     const params = new URLSearchParams(location.search);
     const pickForOrder = params.get("pickForOrder");
@@ -107,14 +118,14 @@ export default function TableObject({ obj, scale, mode, zoneSettings, tableInfo,
       setLinkOpen(true);
       return;
     }
-    const isPickMode = !!pickForOrder;
+    const isPickMode = pickForOrder === "1";
     // Pick mode: always attach to current order via return params
     if (isPickMode) {
       devLog("ATTACH_CREATE");
       const qs = new URLSearchParams();
-      qs.set("pickForOrder", pickForOrder!);
+      qs.set("pickForOrder", "1");
       if (targetTableId) qs.set("pickedTableId", targetTableId);
-      navigate(`${returnTo}?${qs.toString()}`, { replace: true });
+      navigate(`${returnTo}?${qs.toString()}`, { replace: true, state: { pickFlow: true } });
       return;
     }
     // Launcher mode: reopen if BUSY, else attach/create
@@ -125,7 +136,7 @@ export default function TableObject({ obj, scale, mode, zoneSettings, tableInfo,
         try { await (onRefreshTables?.() as any); } catch {}
         toast.show(`Geopend: ${(tableInfo?.name || obj.label || targetTableId)}`);
         await new Promise((r) => setTimeout(r, 500));
-        navigate("/pos");
+        navigate("/pos", { replace: true });
         return;
       }
       devLog("ATTACH_CREATE");
@@ -140,8 +151,13 @@ export default function TableObject({ obj, scale, mode, zoneSettings, tableInfo,
       try { await (onRefreshTables?.() as any); } catch {}
       toast.show(`Geboekt op ${(tableInfo?.name || obj.label || targetTableId)}`);
       await new Promise((r) => setTimeout(r, 800));
-      navigate("/pos");
+      navigate("/pos", { replace: true });
+      return;
     } catch {}
+    } finally {
+      // Release tap-lock after a short debounce window
+      setTimeout(() => { tapLockRef.current = false; }, 300);
+    }
   }
 
   async function confirmParty() {
@@ -157,15 +173,15 @@ export default function TableObject({ obj, scale, mode, zoneSettings, tableInfo,
       toast.show("Koppel tafelblok eerst");
       return;
     }
-    if (pickForOrder) {
+    if (pickForOrder === "1") {
       const qs = new URLSearchParams();
-      qs.set("pickForOrder", pickForOrder);
+      qs.set("pickForOrder", "1");
       if (obj.tableId) qs.set("pickedTableId", obj.tableId);
       if (name) qs.set("pickedPartyName", name);
       if (size) qs.set("pickedPartySize", size);
       if (resAt) qs.set("pickedReservationAt", resAt);
       setPartyOpen(false);
-      navigate(`${returnTo}?${qs.toString()}`, { replace: true });
+      navigate(`${returnTo}?${qs.toString()}`, { replace: true, state: { pickFlow: true } });
       setPartyName("");
       setPartySize("");
       setReservationAt("");

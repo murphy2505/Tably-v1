@@ -16,6 +16,7 @@ export type OrdersState = {
     tablesCount: number;
     nameCount: number;
     kitchenCount: number;
+    takeawayCount: number;
   };
   filtered: OrderDTO[];
   mostRecent: OrderDTO | null;
@@ -75,7 +76,12 @@ export function useOrders(): OrdersState {
     const tablesCount = orders.filter((o: any) => !!(o.tableId || o.table)).length;
     const nameCount = orders.filter((o) => !!o.customer).length;
     const kitchenCount = orders.filter((o) => o.status === "SENT" || o.status === "IN_PREP").length;
-    return { openCount, tablesCount, nameCount, kitchenCount };
+    const takeawayCount = orders.filter((o: any) => {
+      const s = (o.status || "OPEN").toUpperCase();
+      const isTakeaway = (o.orderType || "WALKIN").toUpperCase() === "TAKEAWAY";
+      return isTakeaway && (s === "OPEN" || s === "PARKED");
+    }).length;
+    return { openCount, tablesCount, nameCount, kitchenCount, takeawayCount };
   }, [orders]);
 
   const filtered = useMemo(() => orders.filter((o) => matchesQuery(o, search) && filterKind(o, filter)), [orders, search, filter]);

@@ -44,8 +44,8 @@ export default function PosTablesPage() {
       const params = new URLSearchParams(location.search);
       const pickForOrder = params.get("pickForOrder");
       const returnTo = params.get("returnTo") || "/pos";
-      if (pickForOrder) {
-        navigate(`${returnTo}?pickForOrder=${encodeURIComponent(pickForOrder)}&pickedTableId=${encodeURIComponent(t.id)}`, { replace: true });
+      if (pickForOrder === "1") {
+        navigate(`${returnTo}?pickForOrder=1&pickedTableId=${encodeURIComponent(t.id)}`, { replace: true, state: { pickFlow: true } });
         return;
       }
       if (t.openOrderId) {

@@ -128,3 +128,15 @@ export async function apiUpdateOrder(orderId: string, patch: Partial<{ orderType
   const res = await http.put<{ order: OrderDTO }>(`/core/orders/${orderId}`, patch as any);
   return res.data.order;
 }
+
+// POS-limited update: detach table (and optionally clear note)
+export async function apiDetachTable(orderId: string): Promise<OrderDTO> {
+  const res = await http.patch<{ order: OrderDTO }>(`/pos/orders/${orderId}`, { tableId: null, note: null });
+  return res.data.order;
+}
+
+// DEV-only: reset all OPEN/PARKED orders for tenant
+export async function apiDevResetOrders(): Promise<{ cancelledCount: number }> {
+  const res = await http.post<{ cancelledCount: number }>(`/pos/dev/reset-orders`);
+  return res.data;
+}

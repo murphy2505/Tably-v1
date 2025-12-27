@@ -21,6 +21,35 @@ enum OrderStatus {
   VOIDED
 }
 
+// New POS 2026 domain enums
+enum OrderType {
+  LOS
+  AFHAAL
+  TER_PLAATSE
+  DELIVERY
+  ONLINE
+}
+
+enum OrderSource {
+  POS
+  PHONE
+  WEB
+  QR
+  KIOSK
+}
+
+enum PaymentIntent {
+  DIRECT
+  PAY_LATER
+  INVOICE
+  DEPOSIT
+}
+
+enum PaymentStatus {
+  UNPAID
+  PAID
+}
+
 enum OrderKind {
   QUICK
   TRACKED
@@ -403,6 +432,14 @@ model Order {
   kind     OrderKind   @default(QUICK)
   status   OrderStatus @default(OPEN)
 
+  // New POS 2026 fields (nullable defaults for safe migration)
+  type          OrderType?
+  source        OrderSource?
+  paymentIntent PaymentIntent?
+  paymentStatus PaymentStatus?
+  // Header label (e.g., AFH-104, T12) separate from fiscal receiptLabel
+  label         String?
+
   // Lifecycle timestamps
   sentAt      DateTime?
   inPrepAt    DateTime?
@@ -713,6 +750,9 @@ model Floorplan {
   tenantId   String   @unique
   name       String   @default("Standaard")
   layoutJson Json
+  // Authoritative data blob with versioning (for POS sync)
+  data       Json?
+  version    Int      @default(1)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @default(now()) @updatedAt
 

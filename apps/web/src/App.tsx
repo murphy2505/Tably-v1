@@ -9,7 +9,6 @@ import type { PosMenuDTO } from "./types/pos";
 import { useKds } from "./stores/kdsStore";
 import { apiGetProductModifierGroups } from "./api/pos/modifiers";
 import ModifierSheet from "./components/pos/ModifierSheet";
-import CustomerRow from "./components/pos/CustomerRow";
 import CustomerPanelOverlay from "./components/customers/CustomerPanelOverlay";
 import MoreActionsSheet from "./components/ui/MoreActionsSheet";
 import TestDrawerSheet from "./components/ui/TestDrawerSheet";
@@ -17,9 +16,9 @@ import { apiOpenCashDrawer } from "./api/print";
 import CustomerModal from "./components/pos/CustomerModal";
 import { type DraftOrderContext } from "./components/pos/OrderContextChip";
 import TableActionsSheet from "./components/pos/TableActionsSheet";
-import BookingActionsSheet from "./components/pos/BookingActionsSheet";
 import { apiBookOrder } from "./api/pos/tables";
-import { LogOut } from "lucide-react";
+import { apiDetachTable } from "./api/pos/orders";
+import { LogOut, UserPlus } from "lucide-react";
 
 function formatEuro(cents: number): string {
   return new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(cents / 100);
@@ -102,7 +101,6 @@ export function App() {
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [bookingIntent, setBookingIntent] = useState(false);
   const [tableActionsOpen, setTableActionsOpen] = useState(false);
-  const [bookingActionsOpen, setBookingActionsOpen] = useState(false);
   const [draftContext, setDraftContext] = useState<DraftOrderContext>({ orderType: "WALKIN" });
   const [activeOrder, setActiveOrder] = useState<OrderDTO | null>(null);
   const [sending, setSending] = useState(false);
@@ -261,54 +259,73 @@ export function App() {
     return () => { cancelled = true; };
   }, [activeOrderId]);
 
-  // Handle picker return via URL params
+  // Ensure table details are present: if only tableId is set, hydrate full order
+  useEffect(() => {
+    (async () => {
+      if (!activeOrderId) return;
+      const hasOnlyTableId = !!(activeOrder as any)?.tableId && !(activeOrder as any)?.table;
+      if (hasOnlyTableId) {
+        try {
+          const ord = await apiGetOrder(activeOrderId);
+          setActiveOrder(ord);
+          syncLocalStoreFromOrder(ord);
+        } catch {}
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeOrderId, activeOrder]);
+
+  // Handle picker return via URL params (strict: only explicit pick flow)
   useEffect(() => {
     const params = new URLSearchParams(location.search);
+    const fromPickFlow = (location as any)?.state?.pickFlow === true;
     const pickForOrder = params.get("pickForOrder");
     const pickedTableId = params.get("pickedTableId");
-    const pickedCustomerId = params.get("pickedCustomerId");
     const returnTo = params.get("returnTo");
     const pickedPartyName = params.get("pickedPartyName");
     const pickedPartySize = params.get("pickedPartySize");
     const pickedReservationAt = params.get("pickedReservationAt");
-    if (!pickForOrder || (!pickedTableId && !pickedCustomerId)) return;
-    (async () => {
-      const id = await ensureRealOrderIfNeeded(pickedTableId ? "BOOK_TABLE" : "BOOK_CUSTOMER");
+    const isStrictValid = !!fromPickFlow && pickForOrder === "1" && !!pickedTableId && returnTo === "/pos";
+    if (!isStrictValid) {
       try {
-        if (pickedTableId) {
-          const currentTableId = (activeOrder as any)?.tableId || (activeOrder as any)?.table?.id || null;
-          if (currentTableId !== pickedTableId) {
-            const updated = await apiBookOrder(id, { type: "TABLE", tableId: pickedTableId });
-            setActiveOrder(updated);
-            syncLocalStoreFromOrder(updated);
-          }
-          // Persist party details as order note (MVP)
-          if (pickedPartyName || pickedPartySize || pickedReservationAt) {
-            const parts: string[] = [];
-            if (pickedPartyName) parts.push(`Naam: ${pickedPartyName}`);
-            if (pickedPartySize) parts.push(`Aantal: ${pickedPartySize}`);
-            if (pickedReservationAt) parts.push(`Reservering: ${pickedReservationAt}`);
-            try {
-              const updated2 = await apiUpdateOrder(id, { note: parts.join(" • ") });
-              setActiveOrder(updated2);
-              syncLocalStoreFromOrder(updated2);
-            } catch {}
-          }
+        // Only log if any pick-related params are present to avoid noisy logs
+        const anyPickParams = !!(pickForOrder || pickedTableId || returnTo || pickedPartyName || pickedPartySize || pickedReservationAt);
+        if (anyPickParams) console.info(`[pick] handled=no reason=missing-params`);
+      } catch {}
+      return;
+    }
+    (async () => {
+      const id = await ensureRealOrderIfNeeded("BOOK_TABLE");
+      try {
+        const currentTableId = (activeOrder as any)?.tableId || (activeOrder as any)?.table?.id || null;
+        if (currentTableId !== pickedTableId) {
+          const updated = await apiBookOrder(id, { type: "TABLE", tableId: pickedTableId! });
+          setActiveOrder(updated);
+          syncLocalStoreFromOrder(updated);
         }
-        if (pickedCustomerId) {
-          if (!activeOrder?.customer || activeOrder.customer.id !== pickedCustomerId) {
-            const updated = await apiLinkCustomerToOrder(id, pickedCustomerId);
-            setActiveOrder(updated);
-            syncLocalStoreFromOrder(updated);
-          }
+        // Persist party details as order note (MVP)
+        if (pickedPartyName || pickedPartySize || pickedReservationAt) {
+          const parts: string[] = [];
+          if (pickedPartyName) parts.push(`Naam: ${pickedPartyName}`);
+          if (pickedPartySize) parts.push(`Aantal: ${pickedPartySize}`);
+          if (pickedReservationAt) parts.push(`Reservering: ${pickedReservationAt}`);
+          try {
+            const updated2 = await apiUpdateOrder(id, { note: parts.join(" • ") });
+            setActiveOrder(updated2);
+            syncLocalStoreFromOrder(updated2);
+          } catch {}
         }
+        try {
+          console.info(`[pick] handled=yes`);
+          window.localStorage.setItem("tables:refresh-once", String(Date.now()));
+        } catch {}
       } catch (e) {
         console.warn("persist booking failed", e);
       }
       // Clear any POS query params and navigate to the requested destination
       // If returnTo is provided (e.g., "/pos"), honor it. Otherwise default to POS.
       const target = returnTo || `/pos`;
-      navigate(target);
+      navigate(target, { replace: true, state: {} });
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.search]);
@@ -432,16 +449,15 @@ export function App() {
 
           {/* Right column: bon + actions */}
           <aside className="pos-right">
-            {/* CustomerRow above bon header (always visible) */}
-            <CustomerRow customer={activeOrder?.customer} />
             <div className="bon-header">
               <div className="bon-header-top">
                 {(() => {
                   const label = activeOrder?.receiptLabel || activeOrder?.draftLabel;
+                  const tname = (activeOrder as any)?.table?.name as string | undefined;
                   return label ? (
-                    <div className="bon-title-number">Bon {label}</div>
+                    <div className="bon-title-number">Bon {label}{tname ? ` • Tafel ${tname}` : ""}</div>
                   ) : (
-                    <div className="bon-title">Bon</div>
+                    <div className="bon-title">Bon{tname ? ` • Tafel ${tname}` : ""}</div>
                   );
                 })()}
                 <div className="bon-actions" style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -460,7 +476,9 @@ export function App() {
                             color: "#1f2937",
                             border: "1px solid #e5e7eb",
                             fontSize: 12,
+                            cursor: "pointer",
                           }}
+                          onClick={() => setTableActionsOpen(true)}
                         >
                           <span aria-hidden>🪑</span>
                           <span>{tname}</span>
@@ -468,6 +486,21 @@ export function App() {
                       ) : null;
                     })()}
                   <span className={`status-chip ${statusClass}`}>{statusLabel}</span>
+                  <button
+                    className="btn"
+                    aria-label="Klant toevoegen"
+                    title="Klant toevoegen"
+                    onClick={() => {
+                      if (activeOrderId) {
+                        setCustomerModalOpen(true);
+                      } else {
+                        navigate("/customers");
+                      }
+                    }}
+                    style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 28, height: 28, borderRadius: 8, border: "1px solid #e5e7eb", background: "#fff" }}
+                  >
+                    <UserPlus size={16} strokeWidth={1.75} />
+                  </button>
                 </div>
               </div>
 
@@ -541,34 +574,49 @@ export function App() {
             <div className="actions">
               <div className="action-buttons">
                 {/* 2026: ultra-simple action bar */}
-                {(() => {
-                  const showBookAction = !!activeOrder; // context-aware booking
-                  return (
-                    <div style={{ display: "flex", gap: 8 }}>
-                      <button className="btn danger" onClick={() => setBreakOpen(true)}>Breek af</button>
-                      {showBookAction && (
-                        <button
-                          className="btn"
-                          onClick={() => {
-                            // Context-aware: if table present → table actions; else minimal booking actions
-                            const hasTable = !!(activeOrder as any)?.table;
-                            if (hasTable) setTableActionsOpen(true);
-                            else setBookingActionsOpen(true);
-                          }}
-                        >
-                          Boeken
-                        </button>
-                      )}
-                      <button
-                        className="btn success"
-                        onClick={() => activeOrderId && navigate("/checkout", { state: { orderId: activeOrderId } })}
-                        disabled={!activeOrder || (activeOrder.lines ?? []).length === 0}
-                      >
-                        Uitchecken
-                      </button>
-                    </div>
-                  );
-                })()}
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button className="btn danger" onClick={() => setBreakOpen(true)}>Breek af</button>
+                  <button
+                    className="btn"
+                    onClick={() => {
+                      if (activeOrderId) navigate("/tables?pickForOrder=1&returnTo=/pos", { state: { pickFlow: true } });
+                      else navigate("/tables");
+                    }}
+                  >
+                    Tafel
+                  </button>
+                  <button
+                    className="btn"
+                    onClick={async () => {
+                      try {
+                        const linesCount = activeOrder?.lines?.length || 0;
+                        if (!linesCount) {
+                          clearActiveOrder();
+                          setActiveOrder(null);
+                          return;
+                        }
+                        const id = await ensureActiveOrderCreated();
+                        await apiParkOrder(id, (activeOrder?.draftLabel || undefined));
+                        clearActiveOrder();
+                        setActiveOrder(null);
+                        navigate("/pos");
+                      } catch (e) {
+                        const msg = (e as any)?.response?.data?.message || (e as any)?.message || "Parkeren mislukt";
+                        setToast(msg);
+                      }
+                    }}
+                    disabled={!activeOrder}
+                  >
+                    Parkeer
+                  </button>
+                  <button
+                    className="btn success"
+                    onClick={() => activeOrderId && navigate("/checkout", { state: { orderId: activeOrderId } })}
+                    disabled={!activeOrder || (activeOrder.lines ?? []).length === 0}
+                  >
+                    Uitchecken
+                  </button>
+                </div>
               </div>
             </div>
           </aside>
@@ -639,7 +687,8 @@ export function App() {
                             setActiveOrderId(created.id);
                             setActiveOrder(created);
                           } catch (e) {
-                            setToast("Parkeren mislukt");
+                            const msg = (e as any)?.response?.data?.message || (e as any)?.message || "Parkeren mislukt";
+                            setToast(msg);
                           } finally {
                             setBreakSubmitting(false);
                             setBreakOpen(false);
@@ -701,7 +750,8 @@ export function App() {
               setActiveOrder(null);
               navigate("/pos");
             } catch (e) {
-              setToast("Parkeren mislukt");
+              const msg = (e as any)?.response?.data?.message || (e as any)?.message || "Parkeren mislukt";
+              setToast(msg);
             }
           }}
           disabled={!activeOrder || (activeOrder.lines?.length || 0) === 0}
@@ -748,7 +798,7 @@ export function App() {
         <button
           className="bar-btn"
           onClick={() => {
-            if (activeOrderId) navigate("/tables?pickForOrder=active&returnTo=/pos");
+            if (activeOrderId) navigate("/tables?pickForOrder=1&returnTo=/pos", { state: { pickFlow: true } });
             else navigate("/tables");
           }}
         >Plattegrond</button>
@@ -795,7 +845,7 @@ export function App() {
           onClick={async () => {
             const shouldPick = !!activeOrderId;
             if (shouldPick) {
-              navigate(`/tables?pickForOrder=active&returnTo=/pos`);
+              navigate(`/tables?pickForOrder=1&returnTo=/pos`, { state: { pickFlow: true } });
               return;
             }
             const isEmptyWalkinDraft = !activeOrderId && draftContext.orderType === "WALKIN" && !(draftContext as any).tableId;
@@ -817,7 +867,7 @@ export function App() {
               } catch {}
               navigate("/tables");
             } else {
-              navigate(`/tables?pickForOrder=draft&returnTo=/pos`);
+              navigate(`/tables?pickForOrder=1&returnTo=/pos`, { state: { pickFlow: true } });
             }
           }}
         >
@@ -891,12 +941,12 @@ export function App() {
         onClose={() => setTableActionsOpen(false)}
         onChangeTable={() => {
           setTableActionsOpen(false);
-          navigate(`/tables?pickForOrder=active&returnTo=/pos`);
+          navigate(`/tables?pickForOrder=1&returnTo=/pos`, { state: { pickFlow: true } });
         }}
         onFreeTable={async () => {
           try {
             if (!activeOrderId) return;
-            const updated = await apiUpdateOrder(activeOrderId, { tableId: null, note: null });
+            const updated = await apiDetachTable(activeOrderId);
             setActiveOrder(updated);
             setTableActionsOpen(false);
           } catch (e) {
@@ -905,27 +955,7 @@ export function App() {
         }}
       />
 
-      {/* Minimal booking actions (when order has no table) */}
-      <BookingActionsSheet
-        open={bookingActionsOpen}
-        onClose={() => setBookingActionsOpen(false)}
-        onPickTable={() => {
-          setBookingActionsOpen(false);
-          navigate(`/tables?pickForOrder=active&returnTo=/pos`);
-        }}
-        onTakeaway={async () => {
-          try {
-            if (activeOrderId) {
-              const updated = await apiUpdateOrder(activeOrderId, { orderType: "TAKEAWAY" });
-              setActiveOrder(updated);
-              navigate(`/pos`);
-            } else {
-              setDraftContext((prev) => ({ ...prev, orderType: "TAKEAWAY" }));
-              navigate(`/pos`);
-            }
-          } catch {}
-        }}
-      />
+      {/* BookingActionsSheet removed in favor of explicit Tafel/Parkeer buttons */}
 
       {/* Handle picker return via URL params */}
       {/* Persist table/customer selection and navigate to Bon Detail */}

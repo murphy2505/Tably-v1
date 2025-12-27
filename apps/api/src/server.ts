@@ -20,6 +20,7 @@ import hardwareRouter from "./modules/hardware/routes";
 import sumupRouter from "./modules/payments/sumupRoutes";
 import { loyaltyCustomersRouter } from "./modules/loyalty/routes";
 import { posRouter } from "./modules/pos/routes";
+import { floorplanRouter } from "./modules/floorplan/routes";
 
 export function createServer() {
   const app = express();
@@ -124,6 +125,7 @@ export function createServer() {
 
   app.use("/core/catalog", catalogRouter);
   app.use("/core/menu", menuRouter);
+  app.use("/", floorplanRouter);
   app.use("/", modifiersRouter);
   app.use("/", menuCardsRouter);
   app.use("/", webshopRouter);
@@ -139,6 +141,7 @@ export function createServer() {
   // Add core routers under /api to support axios baseURL '/api'
   app.use("/api/core/catalog", catalogRouter);
   app.use("/api/core/menu", menuRouter);
+  app.use("/api", floorplanRouter);
   app.use("/api", modifiersRouter);
   app.use("/api", menuCardsRouter);
   app.use("/api", webshopRouter);

@@ -42,11 +42,20 @@ export default function OrdersDashboard() {
       </div>
 
       {/* KPI Row */}
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(4, minmax(160px, 1fr))", gap: 12, marginBottom: 12 }}>
-        <StatCard title="Open bonnen" value={stats.openCount} />
-        <StatCard title="Tafels bezet" value={stats.tablesCount} />
-        <StatCard title="Op naam" value={stats.nameCount} />
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(5, minmax(160px, 1fr))", gap: 12, marginBottom: 12 }}>
+        <button className="btn" onClick={() => navigate("/tickets?filter=all")} style={{ all: "unset", cursor: "pointer" }}>
+          <StatCard title="Open bonnen" value={stats.openCount} />
+        </button>
+        <button className="btn" onClick={() => navigate("/tickets?filter=tables")} style={{ all: "unset", cursor: "pointer" }}>
+          <StatCard title="Tafels bezet" value={stats.tablesCount} />
+        </button>
+        <button className="btn" onClick={() => navigate("/tickets?filter=name")} style={{ all: "unset", cursor: "pointer" }}>
+          <StatCard title="Op naam" value={stats.nameCount} />
+        </button>
         <StatCard title="Bevestigd" value={stats.kitchenCount} />
+        <button className="btn" onClick={() => navigate("/tickets?filter=takeaway")} style={{ all: "unset", cursor: "pointer" }}>
+          <StatCard title="Afhaal" value={stats.takeawayCount} />
+        </button>
       </div>
 
       {/* Filter chips */}

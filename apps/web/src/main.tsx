@@ -24,7 +24,6 @@ import AssortimentModifiers from "./pages/AssortimentModifiers";
 import CheckoutScreen from "./pages/CheckoutScreen";
 import OrdersDashboard from "./pages/orders/OrdersDashboard";
 import OrderDetailView from "./pages/orders/OrderDetailView";
-import TicketsPage from "./pages/orders/TicketsPage";
 import DayJournalPage from "./pages/DayJournalPage";
 import KdsScreen from "./pages/KdsScreen";
 
@@ -37,6 +36,7 @@ import SettingsHardwareShell from "./pages/settings/SettingsHardwareShell";
 import HardwarePrintersPage from "./pages/settings/HardwarePrintersPage";
 import WebshopStatusDemo from "./pages/WebshopStatusDemo";
 import FloorplanPage from "./pages/floor/FloorplanPage";
+import TicketsPage from "./pages/tickets/TicketsPage";
 // Groups removed in favor of Op Naam
 import CustomersPage from "./pages/customers/CustomersPage";
 // import removed: floorplan editing will live under Areas
@@ -66,22 +66,20 @@ root.render(
             <Route path="pos" element={<PosView />} />
             {/* Single source of truth for floorplan */}
             <Route path="tables" element={<FloorplanPage />} />
+            <Route path="tickets" element={<TicketsPage />} />
             {/* Legacy redirects */}
             <Route path="pos/areas" element={<Navigate to="/tables" replace />} />
             <Route path="pos/areas/tables" element={<Navigate to="/tables" replace />} />
             <Route path="gebieden" element={<Navigate to="/tables" replace />} />
             <Route path="gebieden/tafels" element={<Navigate to="/tables" replace />} />
-            {/* Top-level alias for Floorplan: /tables */}
-            <Route path="tables" element={<FloorplanPage />} />
             {/* Legacy Op-naam route → redirect to Customers */}
             <Route path="pos/name-orders" element={<Navigate to="/customers" replace />} />
             <Route path="customers" element={<CustomersPage />} />
             <Route path="checkout" element={<CheckoutScreen />} />
             <Route path="orders">
-              <Route index element={<OrdersDashboard />} />
+              <Route index element={<Navigate to="/tickets" replace />} />
               <Route path=":id" element={<OrderDetailView />} />
             </Route>
-            <Route path="tickets" element={<TicketsPage />} />
             <Route path="kds" element={<KdsScreen />} />
             <Route path="day-journal" element={<DayJournalPage />} />
 

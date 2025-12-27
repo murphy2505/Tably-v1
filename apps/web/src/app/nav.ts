@@ -11,7 +11,7 @@ export type NavItem = {
 // Left navigation — placeholders for Tably v1 modules (no role gating yet)
 export const NAV: NavItem[] = [
   { path: "/pos", label: "POS", icon: ShoppingCart },
-  { path: "/orders", label: "Bestellingen", icon: ClipboardList },
+  { path: "/tickets", label: "Bestellingen", icon: ClipboardList },
   { path: "/tables", label: "Tafels", icon: ClipboardList },
   { path: "/customers", label: "Op naam", icon: UserCircle },
   { path: "/kds", label: "KDS", icon: Monitor },

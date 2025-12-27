@@ -6,6 +6,48 @@ import { z } from "zod";
 
 export const posRouter = express.Router();
 
+// In-memory SSE subscribers per tenant for table updates
+const tableSubscribers: Map<string, Set<Response>> = new Map();
+function publishTableEvent(tenantId: string, payload: any) {
+  const subs = tableSubscribers.get(tenantId);
+  if (!subs || subs.size === 0) return;
+  const data = `data: ${JSON.stringify(payload)}\n\n`;
+  for (const res of subs) {
+    try { (res as any).write(data); } catch {}
+  }
+}
+
+// GET /api/pos/tables/stream -> SSE stream for table changes
+posRouter.get("/pos/tables/stream", asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  try { (res as any).flushHeaders?.(); } catch {}
+
+  const subs = tableSubscribers.get(tenantId) || new Set<Response>();
+  subs.add(res);
+  tableSubscribers.set(tenantId, subs);
+
+  const hb = setInterval(() => {
+    try { (res as any).write(":keepalive\n\n"); } catch {}
+  }, 15000);
+
+  try { (res as any).write(`event: hello\n` + `data: {"ok":true}\n\n`); } catch {}
+
+  req.on("close", () => {
+    clearInterval(hb);
+    const set = tableSubscribers.get(tenantId);
+    if (set) {
+      set.delete(res);
+      if (set.size === 0) tableSubscribers.delete(tenantId);
+    }
+    try { (res as any).end(); } catch {}
+  });
+}));
+
 // GET /api/pos/tables -> list tables + status
 posRouter.get("/pos/tables", asyncHandler(async (req: Request, res: Response) => {
   const tenantId = getTenantIdFromRequest(req);
@@ -51,6 +93,7 @@ posRouter.post("/pos/tables", asyncHandler(async (req: Request, res: Response) =
   const parsed = Body.safeParse(req.body);
   if (!parsed.success) return validationError(res, parsed.error.issues);
   const created = await (prisma as any).table.create({ data: { tenantId, name: parsed.data.name, capacity: parsed.data.capacity, area: parsed.data.area, sortIndex: parsed.data.sortIndex ?? 0 } });
+  try { publishTableEvent(tenantId, { type: "tables:changed", reason: "table.create", at: Date.now(), tableId: created.id }); } catch {}
   return res.status(201).json({ table: created });
 }));
 
@@ -65,6 +108,7 @@ posRouter.put("/pos/tables/:id", asyncHandler(async (req: Request, res: Response
   const existing = await (prisma as any).table.findFirst({ where: { id, tenantId } });
   if (!existing) return notFound(res);
   const updated = await (prisma as any).table.update({ where: { id }, data: { name: parsed.data.name ?? existing.name, capacity: parsed.data.capacity ?? existing.capacity, area: parsed.data.area ?? existing.area, sortIndex: parsed.data.sortIndex ?? existing.sortIndex } });
+  try { publishTableEvent(tenantId, { type: "tables:changed", reason: "table.update", at: Date.now(), tableId: id }); } catch {}
   return res.json({ table: updated });
 }));
 
@@ -116,6 +160,38 @@ posRouter.post("/pos/orders/:id/book", asyncHandler(async (req: Request, res: Re
   }
 
   const updated = await (prisma as any).order.update({ where: { id }, data: patch, include: { lines: true, customer: true, table: { select: { id: true, name: true } }, group: { select: { id: true, name: true } } } });
+  try { publishTableEvent(tenantId, { type: "tables:changed", reason: "order.book", at: Date.now(), orderId: id }); } catch {}
+  return res.json({ order: updated });
+}));
+
+// PATCH /api/pos/orders/:id -> update limited POS fields (detach table, clear note)
+posRouter.patch("/pos/orders/:id", asyncHandler(async (req: Request, res: Response) => {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
+  const id = String(req.params.id);
+  const Body = z.object({ tableId: z.string().nullable().optional(), note: z.string().nullable().optional() });
+  const parsed = Body.safeParse(req.body);
+  if (!parsed.success) return validationError(res, parsed.error.issues);
+  const existing = await (prisma as any).order.findFirst({ where: { id, tenantId } });
+  if (!existing) return notFound(res);
+
+  const patch: any = {};
+  if (Object.prototype.hasOwnProperty.call(parsed.data, "tableId")) {
+    patch.tableId = parsed.data.tableId;
+  }
+  if (Object.prototype.hasOwnProperty.call(parsed.data, "note")) {
+    patch.note = parsed.data.note;
+  }
+
+  const updated = await (prisma as any).order.update({ where: { id }, data: patch, include: { lines: true, customer: true, table: { select: { id: true, name: true } }, group: { select: { id: true, name: true } } } });
+  // DEV log for detach
+  try {
+    const isDetach = Object.prototype.hasOwnProperty.call(patch, "tableId") && patch.tableId === null;
+    if (isDetach) console.info(`[tables] detach orderId=${id} -> status=200`);
+    if (Object.prototype.hasOwnProperty.call(patch, "tableId")) {
+      publishTableEvent(tenantId, { type: "tables:changed", reason: isDetach ? "order.detach" : "order.table.patch", at: Date.now(), orderId: id });
+    }
+  } catch {}
   return res.json({ order: updated });
 }));
 
@@ -197,4 +273,18 @@ posRouter.post("/pos/tables/dev-seed", asyncHandler(async (req: Request, res: Re
     await (prisma as any).floorplan.create({ data: { tenantId, name: "Standaard", layoutJson: blocks } });
   }
   return res.json({ seeded: true, tables: created, layout: blocks });
+}));
+
+// Dev-only: reset all OPEN/PARKED orders for tenant
+posRouter.post("/pos/dev/reset-orders", asyncHandler(async (req: Request, res: Response) => {
+  const isProd = process.env.NODE_ENV === "production";
+  if (isProd) return res.status(403).json({ error: { message: "DISALLOWED_IN_PROD" } });
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
+  const result = await (prisma as any).order.updateMany({
+    where: { tenantId, status: { in: ["OPEN", "PARKED"] } },
+    data: { status: "CANCELLED", cancelledAt: new Date() }
+  });
+  try { console.info(`[dev] reset-orders tenant=${tenantId} count=${result?.count ?? 0}`); } catch {}
+  return res.json({ cancelledCount: result?.count ?? 0 });
 }));

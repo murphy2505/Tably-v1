@@ -37,6 +37,64 @@ export default function FloorplanPage() {
     refreshTables();
   }, [zoneId]);
 
+  // When returning to /tables (navigation changes), always refetch once.
+  // Also honor a one-shot refresh flag set by pick-handlers.
+  useEffect(() => {
+    const needs = (() => {
+      try { return window.localStorage.getItem("tables:refresh-once") || null; } catch { return null; }
+    })();
+    refreshTables();
+    if (needs) {
+      try { window.localStorage.removeItem("tables:refresh-once"); } catch {}
+    }
+  }, [location.key]);
+
+  // Lightweight polling to keep tables fresh across multiple POS devices
+  useEffect(() => {
+    let interval: any = null;
+    let visible = typeof document !== "undefined" ? (document.visibilityState !== "hidden") : true;
+
+    const onVisibility = () => {
+      visible = typeof document !== "undefined" ? (document.visibilityState !== "hidden") : true;
+      if (visible) {
+        refreshTables();
+      }
+    };
+
+    try { document.addEventListener("visibilitychange", onVisibility); } catch {}
+    // Start a gentle poll (every 5s) while page is visible
+    interval = setInterval(() => { if (visible) refreshTables(); }, 5000);
+
+    return () => {
+      try { document.removeEventListener("visibilitychange", onVisibility); } catch {}
+      if (interval) clearInterval(interval);
+    };
+  }, [zoneId]);
+
+  // Subscribe to backend SSE for immediate updates (fallback to polling on error)
+  useEffect(() => {
+    const tenantId = getTenantIdLocal();
+    if (!tenantId) return;
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(`/pos/tables/stream?tenantId=${encodeURIComponent(tenantId)}`);
+      es.onmessage = (_ev) => {
+        refreshTables();
+      };
+      es.onerror = () => {
+        try { es && es.close(); } catch {}
+        es = null;
+      };
+    } catch {
+      // ignore
+    }
+    return () => {
+      try { es && es.close(); } catch {}
+      es = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoneId]);
+
   async function refreshTables() {
     try {
       const res = await apiListTables();
