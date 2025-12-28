@@ -11,15 +11,17 @@ import { apiGetProductModifierGroups } from "./api/pos/modifiers";
 import ModifierSheet from "./components/pos/ModifierSheet";
 import CustomerPanelOverlay from "./components/customers/CustomerPanelOverlay";
 import MoreActionsSheet from "./components/ui/MoreActionsSheet";
+import AfhaalSheet from "./components/pos/AfhaalSheet";
 import TestDrawerSheet from "./components/ui/TestDrawerSheet";
 import { apiOpenCashDrawer } from "./api/print";
-import CustomerModal from "./components/pos/CustomerModal";
+// CustomerModal deprecated in favor of unified CustomerPanelOverlay
 import { type DraftOrderContext } from "./components/pos/OrderContextChip";
 import TableActionsSheet from "./components/pos/TableActionsSheet";
 import { apiBookOrder } from "./api/pos/tables";
 import { apiDetachTable } from "./api/pos/orders";
-import { LogOut, UserPlus } from "lucide-react";
+import { LogOut, UserPlus, ShoppingBag } from "lucide-react";
 import { deriveOrderTitle, deriveOrderChips, normalizeOrder } from "./lib/orders/bonheader";
+import { useUi } from "./stores/uiStore";
 
 function formatEuro(cents: number): string {
   return new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(cents / 100);
@@ -99,7 +101,7 @@ export function App() {
   }, [menu, activeCategory, search]);
 
   const { activeOrderId, setActiveOrderId, clearActiveOrder } = usePosSession();
-  const [customerModalOpen, setCustomerModalOpen] = useState(false);
+  // Unified customer panel overlay replaces legacy modal
   const [bookingIntent, setBookingIntent] = useState(false);
   const [tableActionsOpen, setTableActionsOpen] = useState(false);
   const [draftContext, setDraftContext] = useState<DraftOrderContext>({ orderType: "WALKIN" });
@@ -118,6 +120,7 @@ export function App() {
   }, [toast]);
   const totalCents = activeOrder ? activeOrder.totalInclVatCents : 0;
   const itemsCount = (activeOrder?.lines ?? []).reduce((s, l) => s + l.qty, 0);
+  const { openCustomerPanel } = useUi();
 
   // last receipt is handled via LastReceiptTrigger component
   // Ensure initial fetch for badge at POS mount
@@ -151,6 +154,7 @@ export function App() {
   }, [activeOrder]);
 
   const [sheetOpen, setSheetOpen] = useState(false);
+    const [afhaalOpen, setAfhaalOpen] = useState(false);
   const [sheetProduct, setSheetProduct] = useState<{ id: string; name: string; priceCents: number } | null>(null);
   const [sheetMenuItemId, setSheetMenuItemId] = useState<string | null>(null);
   const [sheetGroups, setSheetGroups] = useState<Array<{ id: string; name: string; minSelect: number; maxSelect: number; options: { id: string; name: string; priceDeltaCents: number }[] }>>([]);
@@ -170,18 +174,11 @@ export function App() {
   // Order-first Afhaal action according to Phase 4 rules
   async function markAfhaal() {
     try {
-      if (activeOrderId && activeOrder) {
-        const hasLines = (activeOrder.lines?.length || 0) > 0;
-        if (!hasLines) {
-          const updated = await apiUpdateOrder(activeOrderId, { type: "AFHAAL" } as any);
-          setActiveOrder(normalizeOrder(updated));
-          syncLocalStoreFromOrder(updated);
-          return;
-        }
-        const created = await apiCreateOrder({ type: "AFHAAL", source: "POS" });
-        setActiveOrderId(created.id);
-        setActiveOrder(normalizeOrder(created));
-        syncLocalStoreFromOrder(created);
+      if (activeOrderId) {
+        // Always set the current active order to AFHAAL (no new order switch)
+        const updated = await apiUpdateOrder(activeOrderId, { type: "AFHAAL", source: "POS" } as any);
+        setActiveOrder(normalizeOrder(updated));
+        syncLocalStoreFromOrder(updated);
         return;
       }
       const created = await apiCreateOrder({ type: "AFHAAL", source: "POS" });
@@ -342,6 +339,7 @@ export function App() {
     const fromPickFlow = (location as any)?.state?.pickFlow === true;
     const pickForOrder = params.get("pickForOrder");
     const pickedTableId = params.get("pickedTableId");
+    const pickedCustomerIdStrict = params.get("pickedCustomerId");
     const returnTo = params.get("returnTo");
     const pickedPartyName = params.get("pickedPartyName");
     const pickedPartySize = params.get("pickedPartySize");
@@ -350,7 +348,7 @@ export function App() {
     if (!isStrictValid) {
       try {
         // Only log if any pick-related params are present to avoid noisy logs
-        const anyPickParams = !!(pickForOrder || pickedTableId || returnTo || pickedPartyName || pickedPartySize || pickedReservationAt);
+        const anyPickParams = !!(pickForOrder || pickedTableId || pickedCustomerIdStrict || returnTo || pickedPartyName || pickedPartySize || pickedReservationAt);
         if (anyPickParams) console.info(`[pick] handled=no reason=missing-params`);
       } catch {}
       return;
@@ -390,6 +388,29 @@ export function App() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.search]);
+
+    // Handle customer pick flow via URL params (Customers hub)
+    useEffect(() => {
+      const params = new URLSearchParams(location.search);
+      const pickForOrder = params.get("pickForOrder");
+      const pickedCustomerId = params.get("pickedCustomerId");
+      const returnTo = params.get("returnTo") || "/pos";
+      if (!pickForOrder || !pickedCustomerId) return;
+      (async () => {
+        const id = await ensureActiveOrderCreated("LINK_CUSTOMER");
+        try {
+          if (!activeOrder?.customer || activeOrder.customer.id !== pickedCustomerId) {
+            const updated = await apiLinkCustomerToOrder(id, pickedCustomerId);
+            setActiveOrder(normalizeOrder(updated));
+            syncLocalStoreFromOrder(updated);
+          }
+        } catch (e) {
+          console.warn("link customer failed", e);
+        }
+        navigate(returnTo, { replace: true, state: {} });
+      })();
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [location.search]);
 
   const statusClass = loading ? "loading" : error ? "error" : "ready";
   const statusLabel = loading ? "Loading" : error ? "Error" : "Ready";
@@ -540,7 +561,7 @@ export function App() {
                     title="Klant toevoegen"
                     onClick={() => {
                       if (activeOrderId) {
-                        setCustomerModalOpen(true);
+                        openCustomerPanel(activeOrder?.customer ? "CARD" : "SELECT", activeOrder?.customer?.id ?? null);
                       } else {
                         navigate("/customers");
                       }
@@ -622,7 +643,6 @@ export function App() {
             <div className="actions">
               <div className="action-buttons">
                 {/* Phase 3: Scanfie-style CTAs — only Breek af + Betaal */}
-                  <button className="btn afhaal" onClick={markAfhaal}>Afhaal</button>
                   <button className="btn danger" onClick={() => {
                     if (!activeOrderId) return;
                     const hasLines = (activeOrder?.lines?.length || 0) > 0;
@@ -653,22 +673,7 @@ export function App() {
                     Betaal
                   </button>
               </div>
-              {/* Subchips: only for AFHAAL (and DELIVERY) */}
-              {(() => {
-                const t = ((activeOrder?.type || (activeOrder as any)?.orderType || "") as string).toUpperCase();
-                const show = t === "AFHAAL" || t === "DELIVERY";
-                if (!show) return null;
-                const isPayLater = (activeOrder?.paymentIntent || "DIRECT") === "PAY_LATER";
-                return (
-                  <div className="action-subchips">
-                    <button className={`chip ${isPayLater ? "active" : ""}`} onClick={togglePayLater}>Betaal later</button>
-                    <button className="chip" onClick={() => setPickupAtMinutes(0)}>Nu</button>
-                    <button className="chip" onClick={() => setPickupAtMinutes(10)}>+10</button>
-                    <button className="chip" onClick={() => setPickupAtMinutes(20)}>+20</button>
-                    <button className="chip" onClick={() => setPickupAtMinutes(30)}>+30</button>
-                  </div>
-                );
-              })()}
+              {/* Afhaal controls moved to AfhaalSheet */}
             </div>
           </aside>
         </div>
@@ -728,6 +733,13 @@ export function App() {
           }}
         >
           Bestellingen
+        </button>
+
+        {/* Afhaal tile placed after Bestellingen */}
+        <button className="bar-btn afhaal" onClick={async () => { await markAfhaal(); setAfhaalOpen(true); }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <ShoppingBag size={16} strokeWidth={1.75} /> Afhaal
+          </span>
         </button>
 
         <button
@@ -821,7 +833,7 @@ export function App() {
           Tafel
         </button>
 
-        <button className="bar-btn afhaal" onClick={markAfhaal}>Afhaal</button>
+        <button className="bar-btn afhaal" onClick={async () => { await markAfhaal(); setAfhaalOpen(true); }}>Afhaal</button>
 
         <button className="bar-btn" onClick={() => navigate("/kds")}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -837,6 +849,7 @@ export function App() {
       </div>
   {/* More actions sheet */}
   <MoreActionsSheet open={moreOpen} onClose={() => setMoreOpen(false)} />
+  <AfhaalSheet open={afhaalOpen} onClose={() => setAfhaalOpen(false)} order={activeOrder ?? null} onOrderUpdated={(o) => { setActiveOrder(o); syncLocalStoreFromOrder(o); }} />
 
       {/* Test drawer for bottombar verification */}
       <TestDrawerSheet
@@ -898,23 +911,7 @@ export function App() {
         return null;
       })()}
 
-      {/* Customer modal (still available for name booking via Customers hub) */}
-      {activeOrderId && (
-        <CustomerModal
-          open={customerModalOpen}
-          orderId={activeOrderId!}
-          customer={activeOrder?.customer}
-          onClose={() => setCustomerModalOpen(false)}
-          onOrderUpdated={(updated) => {
-            setActiveOrder(updated);
-            syncLocalStoreFromOrder(updated);
-            if (bookingIntent && updated?.id) {
-              setBookingIntent(false);
-              navigate(`/orders/${updated.id}`);
-            }
-          }}
-        />
-      )}
+      {/* Legacy CustomerModal removed; use CustomerPanelOverlay instead */}
 
       {/* Fullscreen Customer Panel Overlay (SELECT + CARD) */}
       <CustomerPanelOverlay

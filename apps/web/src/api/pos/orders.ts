@@ -31,6 +31,7 @@ export type OrderDTO = {
   paidAt?: string | null;
   completedAt?: string | null;
   cancelledAt?: string | null;
+  pickupAt?: string | null;
   paymentMethod?: "PIN" | "CASH" | null;
   paymentRef?: string | null;
   cashReceivedCents?: number | null;

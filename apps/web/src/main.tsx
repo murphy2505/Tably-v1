@@ -11,7 +11,8 @@ import { PosSessionProvider } from "./stores/posSessionStore";
 import { KdsProvider, useKds } from "./stores/kdsStore";
 
 /* Assortiment */
-import ProductsPage from "./pages/ProductsPage";
+import AssortimentProductsPage from "./pages/assortiment/AssortimentProductsPage";
+import AssortimentProductDetailPage from "./pages/assortiment/AssortimentProductDetailPage";
 import AssortimentCategories from "./pages/assortiment/AssortimentCategories";
 import AssortimentCourses from "./pages/AssortimentCourses";
 import AssortimentMenus from "./pages/AssortimentMenus";
@@ -29,16 +30,25 @@ import KdsScreen from "./pages/KdsScreen";
 
 /* Other pages */
 import Loyalty from "./pages/Loyalty";
+import LoyaltySpaarKaartenPage from "./pages/loyalty/LoyaltySpaarKaartenPage";
+import LoyaltyGiftCardsPage from "./pages/loyalty/LoyaltyGiftCardsPage";
+import LoyaltyWalletCardsPage from "./pages/loyalty/LoyaltyWalletCardsPage";
+import LoyaltyMarketingPage from "./pages/loyalty/LoyaltyMarketingPage";
 import Reports from "./pages/Reports";
 import Settings from "./pages/Settings";
 import SettingsShell from "./pages/settings/SettingsShell";
 import SettingsHardwareShell from "./pages/settings/SettingsHardwareShell";
+import SettingsPersonnelPage from "./pages/settings/SettingsPersonnelPage";
+import SettingsCallerIdPage from "./pages/settings/SettingsCallerIdPage";
 import HardwarePrintersPage from "./pages/settings/HardwarePrintersPage";
 import WebshopStatusDemo from "./pages/WebshopStatusDemo";
 import FloorplanPage from "./pages/floor/FloorplanPage";
 import TicketsPage from "./pages/tickets/TicketsPage";
 // Groups removed in favor of Op Naam
 import CustomersPage from "./pages/customers/CustomersPage";
+/* Backoffice */
+import BackofficeProductsListPage from "./pages/backoffice/BackofficeProductsListPage";
+import BackofficeProductDetailPage from "./pages/backoffice/BackofficeProductDetailPage";
 // import removed: floorplan editing will live under Areas
 
 const root = createRoot(document.getElementById("root")!);
@@ -86,7 +96,9 @@ root.render(
             {/* Assortiment */}
             <Route path="assortiment">
               <Route index element={<AssortimentDashboard />} />
-              <Route path="products" element={<ProductsPage />} />
+              <Route path="products" element={<AssortimentProductsPage />} />
+              <Route path="products/new" element={<AssortimentProductDetailPage />} />
+              <Route path="products/:id" element={<AssortimentProductDetailPage />} />
               <Route path="categories" element={<AssortimentCategories />} />
               <Route path="courses" element={<AssortimentCourses />} />
               <Route path="menus" element={<AssortimentMenus />} />
@@ -96,16 +108,31 @@ root.render(
             </Route>
 
             {/* Standalone (read-only) */}
-            <Route path="products" element={<ProductsPage />} />
+            <Route path="products" element={<AssortimentProductsPage />} />
 
             {/* Other */}
-            <Route path="loyalty" element={<Loyalty />} />
+            <Route path="backoffice">
+              <Route path="products">
+                <Route index element={<BackofficeProductsListPage />} />
+                <Route path="new" element={<BackofficeProductDetailPage />} />
+                <Route path=":id" element={<BackofficeProductDetailPage />} />
+              </Route>
+            </Route>
+            <Route path="loyalty">
+              <Route index element={<Loyalty />} />
+              <Route path="spaarkaarten" element={<LoyaltySpaarKaartenPage />} />
+              <Route path="kadokaarten" element={<LoyaltyGiftCardsPage />} />
+              <Route path="wallet" element={<LoyaltyWalletCardsPage />} />
+              <Route path="marketing" element={<LoyaltyMarketingPage />} />
+            </Route>
             <Route path="reports" element={<Reports />} />
             <Route path="settings" element={<SettingsShell />}>
               <Route index element={<Settings />} />
+              <Route path="personnel" element={<SettingsPersonnelPage />} />
               <Route path="hardware" element={<SettingsHardwareShell />}>
                 <Route path="printers" element={<HardwarePrintersPage />} />
               </Route>
+              <Route path="callerid" element={<SettingsCallerIdPage />} />
               {/* Tables management removed from Settings; use Areas */}
             </Route>
             {/* Back-compat redirects */}

@@ -181,6 +181,7 @@ ordersRouter.post("/core/orders/:id/pay", asyncHandler(async (req, res) => {
     const patch: any = {
       status: "PAID",
       paidAt: now,
+      paymentStatus: "PAID" as any,
       paymentMethod: method,
       paymentRef: paymentRef ?? (method === "PIN" ? "PIN-STUB" : null),
       cashReceivedCents: method === "CASH" ? (cashReceivedCents ?? 0) : null,
@@ -419,7 +420,20 @@ ordersRouter.put("/core/orders/:id", asyncHandler(async (req, res) => {
   if (Object.prototype.hasOwnProperty.call(parsed.data, "label")) patch.label = parsed.data.label as any;
   if (parsed.data.tableId !== undefined) patch.tableId = parsed.data.tableId as any;
   if (parsed.data.customerId !== undefined) patch.customerId = parsed.data.customerId as any;
-  if (parsed.data.pickupAt !== undefined) patch.pickupAt = parsed.data.pickupAt as any;
+  if (parsed.data.pickupAt !== undefined) {
+    const v = parsed.data.pickupAt as any;
+    if (v === null) {
+      patch.pickupAt = null;
+    } else if (typeof v === "string") {
+      const d = new Date(v as string);
+      if (isNaN(d.getTime())) {
+        return res.status(400).json({ error: { message: "PICKUPAT_INVALID" } });
+      }
+      patch.pickupAt = d;
+    } else {
+      return res.status(400).json({ error: { message: "PICKUPAT_INVALID" } });
+    }
+  }
   if (parsed.data.note !== undefined) patch.note = parsed.data.note as any;
 
   const updated = await prisma.order.update({ where: { id }, data: patch, include: { lines: true, customer: true, table: { select: { id: true, name: true } } } });

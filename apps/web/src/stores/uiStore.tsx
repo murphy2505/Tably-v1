@@ -11,7 +11,8 @@ type UiContextValue = {
   customerPanelOpen: boolean;
   customerPanelMode: "SELECT" | "CARD";
   customerPanelCustomerId: string | null;
-  openCustomerPanel: (mode?: "SELECT" | "CARD", customerId?: string | null) => void;
+  customerPanelInitialQuery: string | null;
+  openCustomerPanel: (mode?: "SELECT" | "CARD", customerId?: string | null, initialQuery?: string | null) => void;
   closeCustomerPanel: () => void;
 };
 
@@ -24,6 +25,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const [customerPanelOpen, setCustomerPanelOpen] = useState(false);
   const [customerPanelMode, setCustomerPanelMode] = useState<"SELECT" | "CARD">("SELECT");
   const [customerPanelCustomerId, setCustomerPanelCustomerId] = useState<string | null>(null);
+  const [customerPanelInitialQuery, setCustomerPanelInitialQuery] = useState<string | null>(null);
 
   const openCustomerCard = (customerId?: string) => {
     setCustomerCardCustomerId(customerId ?? null);
@@ -35,15 +37,17 @@ export function UiProvider({ children }: { children: ReactNode }) {
     setCustomerCardCustomerId(null);
   };
 
-  const openCustomerPanel = (mode?: "SELECT" | "CARD", customerId?: string | null) => {
+  const openCustomerPanel = (mode?: "SELECT" | "CARD", customerId?: string | null, initialQuery?: string | null) => {
     setCustomerPanelMode(mode ?? "SELECT");
     setCustomerPanelCustomerId(customerId ?? null);
+    setCustomerPanelInitialQuery(initialQuery ?? null);
     setCustomerPanelOpen(true);
   };
 
   const closeCustomerPanel = () => {
     setCustomerPanelOpen(false);
     setCustomerPanelCustomerId(null);
+    setCustomerPanelInitialQuery(null);
   };
 
   const value = useMemo<UiContextValue>(() => ({
@@ -54,9 +58,10 @@ export function UiProvider({ children }: { children: ReactNode }) {
     customerPanelOpen,
     customerPanelMode,
     customerPanelCustomerId,
+    customerPanelInitialQuery,
     openCustomerPanel,
     closeCustomerPanel,
-  }), [customerCardOpen, customerCardCustomerId, customerPanelOpen, customerPanelMode, customerPanelCustomerId]);
+  }), [customerCardOpen, customerCardCustomerId, customerPanelOpen, customerPanelMode, customerPanelCustomerId, customerPanelInitialQuery]);
 
   return <UiContext.Provider value={value}>{children}</UiContext.Provider>;
 }

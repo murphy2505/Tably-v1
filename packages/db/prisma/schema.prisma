@@ -444,6 +444,7 @@ model Order {
   sentAt      DateTime?
   inPrepAt    DateTime?
   readyAt     DateTime?
+  pickupAt    DateTime?
   completedAt DateTime?
   cancelledAt DateTime?
 

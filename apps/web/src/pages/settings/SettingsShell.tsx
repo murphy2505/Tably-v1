@@ -19,7 +19,9 @@ export default function SettingsShell() {
       </div>
       <div className="settings-tabs">
         <NavLink to="/settings" className={({ isActive }) => `settings-tab ${baseActive ? "active" : ""}`}>Algemeen</NavLink>
+        <NavLink to="/settings/personnel" className={({ isActive }) => `settings-tab ${isActive ? "active" : ""}`}>Personeel</NavLink>
         <NavLink to="/settings/hardware" className={({ isActive }) => `settings-tab ${isActive ? "active" : ""}`}>Hardware</NavLink>
+        <NavLink to="/settings/callerid" className={({ isActive }) => `settings-tab ${isActive ? "active" : ""}`}>Caller ID</NavLink>
       </div>
       <div className="settings-content">
         <Outlet />

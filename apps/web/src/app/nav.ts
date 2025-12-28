@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { ShoppingCart, ClipboardList, Monitor, CalendarCheck, BarChart3, Settings, Package, Gift, Utensils, Tags, Layers, Wallet, Sliders, UserCircle, Wrench } from "lucide-react";
+import { ShoppingCart, ClipboardList, Monitor, CalendarCheck, BarChart3, Settings, Package, Gift, Utensils, Tags, Layers, Wallet, Sliders, UserCircle, Wrench, Users, Phone } from "lucide-react";
 
 export type NavItem = {
   path: string;
@@ -13,7 +13,7 @@ export const NAV: NavItem[] = [
   { path: "/pos", label: "POS", icon: ShoppingCart },
   { path: "/tickets", label: "Bestellingen", icon: ClipboardList },
   { path: "/tables", label: "Tafels", icon: ClipboardList },
-  { path: "/customers", label: "Op naam", icon: UserCircle },
+  { path: "/customers", label: "Klanten", icon: UserCircle },
   { path: "/kds", label: "KDS", icon: Monitor },
   {
     path: "/assortiment",
@@ -28,15 +28,35 @@ export const NAV: NavItem[] = [
       { path: "/assortiment/modifiers", label: "Modifiers", icon: Sliders },
     ],
   },
-  { path: "/loyalty", label: "Loyalty", icon: Gift },
+  {
+    path: "/loyalty",
+    label: "Loyalty",
+    icon: Gift,
+    children: [
+      { path: "/loyalty/spaarkaarten", label: "Spaarkaarten", icon: Gift },
+      { path: "/loyalty/kadokaarten", label: "Kadokaarten", icon: Gift },
+      { path: "/loyalty/wallet", label: "Wallet kaarten", icon: Wallet },
+      { path: "/loyalty/marketing", label: "Marketing", icon: BarChart3 },
+    ],
+  },
   { path: "/day-journal", label: "Dagjournaal", icon: CalendarCheck },
   { path: "/reports", label: "Rapportages", icon: BarChart3 },
+  {
+    path: "/backoffice",
+    label: "Backoffice",
+    icon: Settings,
+    children: [
+      { path: "/backoffice/products", label: "Producten", icon: Package },
+    ],
+  },
   {
     path: "/settings",
     label: "Instellingen",
     icon: Settings,
     children: [
+      { path: "/settings/personnel", label: "Personeel", icon: Users },
       { path: "/settings/hardware", label: "Hardware", icon: Wrench },
+      { path: "/settings/callerid", label: "Caller ID", icon: Phone },
     ],
   },
 ];

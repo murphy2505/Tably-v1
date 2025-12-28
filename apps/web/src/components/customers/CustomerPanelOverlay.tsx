@@ -35,7 +35,7 @@ type Props = {
 };
 
 export default function CustomerPanelOverlay({ orderId, activeOrderCustomer, onOrderUpdated }: Props) {
-  const { customerPanelOpen, customerPanelMode, customerPanelCustomerId, closeCustomerPanel, openCustomerPanel } = useUi();
+  const { customerPanelOpen, customerPanelMode, customerPanelCustomerId, customerPanelInitialQuery, closeCustomerPanel, openCustomerPanel } = useUi();
   const { setActiveOrderId } = usePosSession();
   const [tab, setTab] = useState<"Overzicht" | "Historie" | "Wallets" | "Punten">("Overzicht");
 
@@ -53,10 +53,15 @@ export default function CustomerPanelOverlay({ orderId, activeOrderCustomer, onO
     setBusy(false);
     setTab("Overzicht");
     if (customerPanelMode === "SELECT") {
-      setQuery("");
-      setResults([]);
+      if (customerPanelInitialQuery && customerPanelInitialQuery.trim().length > 0) {
+        setQuery(customerPanelInitialQuery);
+        (async () => { await doSearch(); })();
+      } else {
+        setQuery("");
+        setResults([]);
+      }
     }
-  }, [customerPanelOpen, customerPanelMode]);
+  }, [customerPanelOpen, customerPanelMode, customerPanelInitialQuery]);
 
   async function doSearch() {
     try {

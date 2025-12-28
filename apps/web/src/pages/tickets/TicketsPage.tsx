@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { apiListTickets, apiDevResetOrders, type OrderDTO } from "../../api/pos/orders";
+import { apiListOrders, apiDevResetOrders, type OrderDTO } from "../../api/pos/orders";
+import { Info, CreditCard } from "lucide-react";
 import { deriveOrderTitle, deriveOrderChips } from "../../lib/orders/bonheader";
 import { usePosSession } from "../../stores/posSessionStore";
 
@@ -32,13 +33,14 @@ export default function TicketsPage() {
   const sourceFilter = useMemo(() => (params.get("source") || "").toUpperCase(), [params]);
   const intentFilter = useMemo(() => (params.get("intent") || "").toUpperCase(), [params]);
   const statusFilter = useMemo(() => (params.get("status") || "").toUpperCase(), [params]);
+  const payFilter = useMemo(() => (params.get("pay") || params.get("paymentStatus") || "").toUpperCase(), [params]);
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       try {
         setLoading(true);
-        const res = await apiListTickets();
+        const res = await apiListOrders();
         if (!cancelled) setTickets(res.orders || []);
       } catch (e: any) {
         if (!cancelled) setError(e?.message || "Kon bonnen niet laden");
@@ -49,6 +51,33 @@ export default function TicketsPage() {
     load();
     return () => { cancelled = true; };
   }, [location.key]);
+
+  // Lightweight reload function without toggling the loading spinner (for background refreshes)
+  const refreshTickets = async () => {
+    try {
+      const res = await apiListOrders();
+      setTickets(res.orders || []);
+    } catch (e) {
+      // silent
+    }
+  };
+
+  // Auto-refresh when the window gains focus (user returns from checkout or another view)
+  useEffect(() => {
+    const onFocus = () => { refreshTickets(); };
+    window.addEventListener("focus", onFocus);
+    return () => { window.removeEventListener("focus", onFocus); };
+  }, []);
+
+  // Auto-refresh polling when filtering by payment status to keep Betaald/Onbetaald snappy
+  useEffect(() => {
+    let timer: number | undefined;
+    if (payFilter) {
+      // Poll every 4s to reflect recent payments
+      timer = window.setInterval(() => { refreshTickets(); }, 4000);
+    }
+    return () => { if (typeof timer !== "undefined") window.clearInterval(timer); };
+  }, [payFilter]);
 
   const filtered = useMemo(() => {
     let arr = tickets || [];
@@ -81,6 +110,16 @@ export default function TicketsPage() {
         return s === sf;
       });
     }
+    if (payFilter) {
+      const pf = payFilter;
+      arr = arr.filter((o: any) => {
+        const ps = ((o.paymentStatus || "").toString().toUpperCase());
+        const st = ((o.status || "").toString().toUpperCase());
+        if (pf === "PAID") return ps === "PAID" || st === "PAID" || st === "COMPLETED";
+        if (pf === "UNPAID") return ps === "UNPAID" || st === "OPEN" || st === "PARKED" || st === "READY" || st === "SENT" || st === "IN_PREP";
+        return true;
+      });
+    }
     // Search filter
     const q = search.trim().toLowerCase();
     if (q) {
@@ -100,7 +139,7 @@ export default function TicketsPage() {
       return tb - ta;
     });
     return arr;
-  }, [tickets, filter, search, typeFilter, sourceFilter, intentFilter, statusFilter]);
+  }, [tickets, filter, search, typeFilter, sourceFilter, intentFilter, statusFilter, payFilter]);
 
   return (
     <div className="page" style={{ padding: 0, height: "100%", display: "flex", flexDirection: "column" }}>
@@ -109,8 +148,8 @@ export default function TicketsPage() {
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <button className="btn" onClick={() => navigate("/pos")}>← Terug</button>
           <h1 style={{ margin: 0 }}>Bonnen</h1>
-          <div style={{ display: "flex", gap: 8, marginLeft: 8 }}>
-              <button className={`chip ${(filter === "all" && !typeFilter && !sourceFilter && !intentFilter && !statusFilter) ? "active" : ""}`} onClick={() => navigate("/tickets?filter=all")}>Alle</button>
+            <div style={{ display: "flex", gap: 8, marginLeft: 8 }}>
+              <button className={`chip ${(filter === "all" && !typeFilter && !sourceFilter && !intentFilter && !statusFilter && !payFilter) ? "active" : ""}`} onClick={() => navigate("/tickets?filter=all")}>Alle</button>
               <button className={`chip ${typeFilter === "AFHAAL" || filter === "takeaway" ? "active" : ""}`} onClick={() => navigate("/tickets?type=AFHAAL")}>Afhaal</button>
               <button className={`chip ${typeFilter === "TER_PLAATSE" ? "active" : ""}`} onClick={() => navigate("/tickets?type=TER_PLAATSE")}>Tafels</button>
               <button className={`chip ${typeFilter === "LOS" ? "active" : ""}`} onClick={() => navigate("/tickets?type=LOS")}>Los</button>
@@ -118,6 +157,9 @@ export default function TicketsPage() {
               <button className={`chip ${typeFilter === "ONLINE" ? "active" : ""}`} onClick={() => navigate("/tickets?type=ONLINE")}>Webshop</button>
               <button className={`chip ${filter === "name" ? "active" : ""}`} onClick={() => navigate("/tickets?filter=name")}>Op naam</button>
               <button className={`chip ${intentFilter === "PAY_LATER" ? "active" : ""}`} onClick={() => navigate("/tickets?intent=PAY_LATER")}>Pay-later</button>
+              <button className={`chip ${statusFilter === "COMPLETED" ? "active" : ""}`} onClick={() => navigate("/tickets?status=COMPLETED")}>Afgehandeld</button>
+              <button className={`chip ${payFilter === "PAID" ? "active" : ""}`} onClick={() => navigate("/tickets?pay=PAID")}>Betaald</button>
+              <button className={`chip ${payFilter === "UNPAID" ? "active" : ""}`} onClick={() => navigate("/tickets?pay=UNPAID")}>Onbetaald</button>
           </div>
         </div>
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -132,7 +174,7 @@ export default function TicketsPage() {
                 setActiveOrderId(null);
                 try { window.localStorage.setItem("tables:refresh-once", String(Date.now())); } catch {}
                 // refresh tickets list
-                const next = await apiListTickets();
+                const next = await apiListOrders();
                 setTickets(next.orders || []);
                 setDevMessage(`Reset: ${res.cancelledCount} bonnen gesloten`);
                 setTimeout(() => setDevMessage(null), 2500);
@@ -168,12 +210,38 @@ export default function TicketsPage() {
             const total = euro(toTotal(o));
             const title = deriveOrderTitle(o);
             const chips = deriveOrderChips(o);
+            const paymentStatus = (o.paymentStatus || "").toString().toUpperCase();
+            const isPaid = paymentStatus === "PAID" || s === "PAID" || s === "COMPLETED";
             return (
               <button key={o.id}
                 className="ticket-row"
                 onClick={() => { setActiveOrderId(o.id); navigate("/pos"); }}
-                style={{ display: "grid", gridTemplateColumns: "1fr auto", alignItems: "center", padding: 12, borderBottom: "1px solid #eee", background: "#fff" }}
+                style={{ display: "grid", gridTemplateColumns: "auto 1fr auto", alignItems: "center", padding: 12, borderBottom: "1px solid #eee", background: "#fff", gap: 8 }}
               >
+                {/* Row action buttons at start */}
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <button
+                    className="btn"
+                    title="Details"
+                    onClick={(e) => { e.stopPropagation(); navigate(`/orders/${o.id}`); }}
+                    style={{ width: 28, height: 28, display: "inline-flex", alignItems: "center", justifyContent: "center" }}
+                  >
+                    <Info size={16} strokeWidth={1.75} />
+                  </button>
+                  <button
+                    className="btn"
+                    title={isPaid ? "Reeds betaald" : "Betaal"}
+                    disabled={isPaid}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setActiveOrderId(o.id);
+                      navigate("/checkout", { state: { orderId: o.id } });
+                    }}
+                    style={{ width: 28, height: 28, display: "inline-flex", alignItems: "center", justifyContent: "center", opacity: isPaid ? 0.5 : 1 }}
+                  >
+                    <CreditCard size={16} strokeWidth={1.75} />
+                  </button>
+                </div>
                 <div style={{ display: "grid", gap: 4 }}>
                   <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                     <span style={{ fontWeight: 800 }}>{title}</span>

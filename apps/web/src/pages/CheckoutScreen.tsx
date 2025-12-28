@@ -1,8 +1,8 @@
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useOrders } from "../stores/ordersStore";
 import { usePosSession } from "../stores/posSessionStore";
-import { apiCreateOrder, apiGetOrder, apiPayOrder } from "../api/pos/orders";
+import { apiCreateOrder, apiGetOrder, apiPayOrder, apiUpdateOrder } from "../api/pos/orders";
 import { apiPrintReceipt, apiPrintLastReceipt, apiPrintQr } from "../api/print";
 import { getPosSettings } from "../api/settings";
 import { sumupCreateCheckout, sumupPollCheckout } from "../api/payments";
@@ -19,14 +19,16 @@ export type CheckoutState = { orderId: string } | CheckoutStateV1;
 
 export default function CheckoutScreen() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { orders, getTotalCents } = useOrders();
   const { activeOrderId, setActiveOrderId, clearActiveOrder } = usePosSession();
 
   // Lock the orderId when user selects a payment method to avoid stale/replaced orders during SUMUP_WAIT
   const lockedOrderIdRef = useRef<string | null>(null);
 
-  // Canonical current order id comes from the session store
-  const orderId: string | undefined = lockedOrderIdRef.current || activeOrderId || undefined;
+  // Prefer locked id, then session id, then route state
+  const stateOrderId = (location.state as any)?.orderId as string | undefined;
+  const orderId: string | undefined = lockedOrderIdRef.current || activeOrderId || stateOrderId || undefined;
 
   const order = orders.find((o) => o.id === orderId);
   const initialLines = order ? order.lines : [];
@@ -100,6 +102,37 @@ export default function CheckoutScreen() {
     else setView("GIFT_FLOW");
   }
 
+  async function markPayLater() {
+    const lockedOrderId = lockedOrderIdRef.current || activeOrderId || stateOrderId || null;
+    if (!lockedOrderId || submitting) {
+      setToast(!lockedOrderId ? "Geen bon geselecteerd" : "Bezig…");
+      return;
+    }
+    try {
+      setSubmitting(true);
+      await apiUpdateOrder(lockedOrderId, { paymentIntent: "PAY_LATER", paymentStatus: "UNPAID" } as any);
+      try {
+        const o = await apiGetOrder(lockedOrderId);
+        setServerOrder({
+          id: o.id,
+          lines: o.lines.map((l) => ({ title: l.title, qty: l.qty, priceCents: l.priceCents })),
+          subtotalExclVatCents: o.subtotalExclVatCents ?? 0,
+          totalInclVatCents: o.totalInclVatCents ?? 0,
+          vatBreakdown: o.vatBreakdown as any,
+          receiptLabel: (o as any).receiptLabel ?? null,
+          draftLabel: (o as any).draftLabel ?? null,
+        });
+      } catch {}
+      setToast("Bon ingesteld op Betaal later");
+      setView("CHECKOUT_COMPLETE");
+    } catch (e: any) {
+      const code = e?.response?.data?.error?.message || e?.message;
+      setToast(code ? `Instellen mislukt — ${String(code)}` : "Instellen mislukt");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   useEffect(() => {
     if (method === "CASH" && view === "CASH_HELP") {
       const current = parseInt(receivedStr || "0", 10) || 0;
@@ -150,7 +183,7 @@ export default function CheckoutScreen() {
   }, []);
 
   async function onConfirm() {
-    const lockedOrderId = lockedOrderIdRef.current || null;
+    const lockedOrderId = lockedOrderIdRef.current || activeOrderId || stateOrderId || null;
     if (!lockedOrderId || submitting) {
       if (!lockedOrderId) setToast("Geen bon geselecteerd");
       return;
@@ -309,7 +342,7 @@ export default function CheckoutScreen() {
   }
 
   // Missing state case
-  if (!orderId || !order) {
+  if (!orderId) {
     return (
       <div className="checkout-screen light" style={{ display: "flex", alignItems: "center", justifyContent: "center", height: "100vh" }}>
         <div style={{ textAlign: "center", display: "grid", gap: 10 }}>
@@ -386,6 +419,7 @@ export default function CheckoutScreen() {
             <button className={`pay-tile large soft-blue ${method === "PIN" ? "active" : ""}`} onClick={() => selectMethod("PIN")} disabled={view === "SUMUP_WAIT"}>Pin</button>
             <button className={`pay-tile large soft-purple ${method === "GIFTCARD" ? "active" : ""}`} onClick={() => selectMethod("GIFTCARD")} disabled={view === "SUMUP_WAIT"}>Kadobon</button>
             <button className={`pay-tile large soft-blue ${method === "SUMUP" ? "active" : ""}`} onClick={() => selectMethod("SUMUP")} disabled={view === "SUMUP_WAIT"}>SumUp</button>
+            <button className={`pay-tile large soft-purple`} onClick={markPayLater} disabled={view === "SUMUP_WAIT"}>Betaal later</button>
           </div>
 
           <div className="pay-context">

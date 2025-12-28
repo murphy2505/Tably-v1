@@ -1,53 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import StatCard from "../../components/loyalty/StatCard";
-import CustomerList from "../../components/loyalty/CustomerList";
 import CustomerCardOverlay from "../../components/customers/CustomerCardOverlay";
-import { apiSearchCustomers, type CustomerDTO } from "../../api/loyalty";
 
 export default function LoyaltyDashboard() {
-  const [customers, setCustomers] = useState<Array<CustomerDTO & { lastVisit?: string | null }>>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<CustomerDTO | null>(null);
   const [overlayOpen, setOverlayOpen] = useState(false);
 
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      try {
-        setLoading(true);
-        setError(null);
-        const res = await apiSearchCustomers("", 20); // mock: list recent
-        const base = (res.customers || []).map((c, i) => ({
-          ...c,
-          lastVisit: i < 5 ? new Date(Date.now() - i * 86400000).toLocaleDateString("nl-NL") : null,
-        }));
-        if (!alive) return;
-        setCustomers(base);
-      } catch (e) {
-        if (!alive) return;
-        setError("Kon klanten niet laden");
-      } finally {
-        if (alive) setLoading(false);
-      }
-    })();
-    return () => { alive = false; };
-  }, []);
+  // Loyalty dashboard no longer lists customers; use the Klanten menu entry
 
   const kpis = useMemo(() => {
-    const totaalKlanten = customers.length;
-    const actieveSpaarkaarten = customers.filter((c) => (c.loyalty?.status || "ACTIVE") === "ACTIVE").length;
-    const walletSaldoTotaal = 0; // mock for now
-    const kadokaartenAantal = 0; // mock for now
-    const kadokaartenBedrag = 0; // mock for now
-    return {
-      totaalKlanten,
-      actieveSpaarkaarten,
-      walletSaldoTotaal,
-      kadokaartenAantal,
-      kadokaartenBedrag,
-    };
-  }, [customers]);
+    const totaalKlanten = 0;
+    const actieveSpaarkaarten = 0;
+    const walletSaldoTotaal = 0;
+    const kadokaartenAantal = 0;
+    const kadokaartenBedrag = 0;
+    return { totaalKlanten, actieveSpaarkaarten, walletSaldoTotaal, kadokaartenAantal, kadokaartenBedrag };
+  }, []);
 
   return (
     <div className="page" style={{ padding: 16, background: "#f9fafb" }}>
@@ -70,15 +37,8 @@ export default function LoyaltyDashboard() {
         {/* LEFT COLUMN */}
         <div style={{ display: "grid", gap: 12 }}>
           <div style={{ background: "#fff", borderRadius: 12, border: "1px solid #e5e7eb", padding: 12 }}>
-            <div style={{ fontWeight: 800, marginBottom: 8 }}>Recente klanten</div>
-            {loading && <div>Bezig met laden…</div>}
-            {error && <div style={{ color: "#b91c1c" }}>{error}</div>}
-            {!loading && !error && (
-              <CustomerList
-                customers={customers}
-                onSelect={(cust) => { setSelected(cust); setOverlayOpen(true); }}
-              />
-            )}
+            <div style={{ fontWeight: 800, marginBottom: 8 }}>Klanten verhuisd</div>
+            <div style={{ color: "#374151" }}>Klantenbeheer vind je nu onder <strong>Klanten</strong> in het menu.</div>
           </div>
 
           <div style={{ background: "#fff", borderRadius: 12, border: "1px solid #e5e7eb", padding: 12 }}>
@@ -135,7 +95,7 @@ export default function LoyaltyDashboard() {
       </div>
 
       {/* Overlay */}
-      <CustomerCardOverlay customer={selected} open={overlayOpen} onClose={() => setOverlayOpen(false)} />
+      <CustomerCardOverlay customer={null} open={overlayOpen} onClose={() => setOverlayOpen(false)} />
     </div>
   );
 }
