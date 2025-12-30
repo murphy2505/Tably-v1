@@ -15,3 +15,8 @@ export async function apiGetProductModifierGroups(productId: string, signal?: Ab
   const resp = await http.get<{ groups: ModifierGroupDTO[] }>(`/core/products/${productId}/modifier-groups`, { signal } as any);
   return resp.data as any;
 }
+
+export async function apiSetProductModifierGroups(productId: string, groupIds: string[]): Promise<{ productId: string; groups: ModifierGroupDTO[] }> {
+  const resp = await http.post<{ productId: string; groups: ModifierGroupDTO[] }>(`/core/products/${productId}/modifier-groups`, { groupIds });
+  return resp.data as any;
+}

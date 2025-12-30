@@ -51,12 +51,23 @@ export default function LastReceiptTrigger({ variant = "floating" }: Props) {
                     {order.completedAt ? ` • Tijd: ${new Date(order.completedAt).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}` : ""}
                   </div>
                   <div style={{ display: "grid", gap: 6 }}>
-                    {order.lines.map((l) => (
-                      <div key={l.id} style={{ display: "flex", justifyContent: "space-between" }}>
-                        <span>{l.title} <span style={{ color: "#6b7280" }}>{l.qty}×</span></span>
-                        <span style={{ fontVariantNumeric: "tabular-nums" }}>{formatEuro(l.qty * l.priceCents)}</span>
-                      </div>
-                    ))}
+                    {order.lines.map((l) => {
+                      const groups = (l as any)?.modifiers?.groups ?? [];
+                      const names: string[] = [];
+                      for (const g of groups) {
+                        const sel = (g?.selected ?? []) as any[];
+                        for (const s of sel) if (s?.name) names.push(String(s.name));
+                      }
+                      return (
+                        <div key={l.id} style={{ display: "grid", gridTemplateColumns: "1fr auto", alignItems: "center", gap: 8 }}>
+                          <div>
+                            <div>{l.title} <span style={{ color: "#6b7280" }}>{l.qty}×</span></div>
+                            {names.length > 0 && <div style={{ color: "#6b7280", fontSize: 12 }}>{names.join(", ")}</div>}
+                          </div>
+                          <div style={{ fontVariantNumeric: "tabular-nums" }}>{formatEuro(l.qty * l.priceCents)}</div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

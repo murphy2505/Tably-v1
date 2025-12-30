@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import { getMenu, addMenuItem, type MenuCard, type MenuCardItem } from "../api/admin/menuCards";
 import { apiListProducts, type Product } from "../api/pos/products";
+import { apiListCategories, type CategoryDTO } from "../api/pos/categories";
+import { apiListModifierGroups, apiGetProductModifierGroups, apiSetProductModifierGroups, type ModifierGroupDTO } from "../api/pos/modifiers";
 
 function euro(cents: number) {
   return new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format((cents ?? 0) / 100);
@@ -15,9 +17,17 @@ export default function AssortimentMenuDetail() {
   const [error, setError] = useState<string | null>(null);
 
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<CategoryDTO[]>([]);
+  const [modifierGroups, setModifierGroups] = useState<ModifierGroupDTO[]>([]);
   const [adding, setAdding] = useState(false);
   const [selectedProductId, setSelectedProductId] = useState<string>("");
   const [sortOrder, setSortOrder] = useState<number>(0);
+
+  // Category add state
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>("");
+  const [categoryStartSort, setCategoryStartSort] = useState<number>(0);
+  const [applyCategoryModifiers, setApplyCategoryModifiers] = useState<boolean>(false);
+  const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
 
   useEffect(() => {
     let alive = true;
@@ -25,11 +35,13 @@ export default function AssortimentMenuDetail() {
       try {
         setError(null);
         if (!menuId) throw new Error("menuId ontbreekt in route");
-        const [m, p] = await Promise.all([getMenu(menuId), apiListProducts()]);
+        const [m, p, c, mg] = await Promise.all([getMenu(menuId), apiListProducts(), apiListCategories(), apiListModifierGroups()]);
         if (!alive) return;
         setMenu(m);
         setItems((m.items || []).slice().sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)));
         setProducts(Array.isArray(p) ? p : []);
+        setCategories(Array.isArray(c) ? c : []);
+        setModifierGroups(mg.groups || []);
       } catch (e) {
         if (!alive) return;
         setError(e instanceof Error ? e.message : "Kon menu niet laden");
@@ -55,6 +67,34 @@ export default function AssortimentMenuDetail() {
       setSortOrder(0);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Kon item niet toevoegen");
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function handleAddCategory() {
+    if (!menuId || !selectedCategoryId) return;
+    const catProducts = products.filter((p) => (p.category?.id || null) === selectedCategoryId);
+    if (catProducts.length === 0) return;
+    try {
+      setAdding(true);
+      let sort = categoryStartSort || 0;
+      for (const p of catProducts) {
+        const exists = items.some((it) => it.product?.id === p.id);
+        if (exists) continue;
+        const created = await addMenuItem(menuId, p.id, sort);
+        sort += 1;
+        setItems((prev) => {
+          const next = prev.concat(created);
+          next.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+          return next;
+        });
+        if (applyCategoryModifiers && selectedGroupIds.length > 0) {
+          try { await apiSetProductModifierGroups(p.id, selectedGroupIds); } catch {}
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Kon categorie niet toevoegen");
     } finally {
       setAdding(false);
     }
@@ -120,6 +160,82 @@ export default function AssortimentMenuDetail() {
               <button disabled={adding || !selectedProductId} onClick={handleAddItem}>Toevoegen</button>
             </div>
             <div style={{ marginTop: 6, opacity: 0.7, fontSize: 12 }}>MVP: alleen product + sortorder. Geen modifiers of BTW override.</div>
+          </div>
+
+          <div style={{ padding: 12, border: "1px solid #e5e7eb", borderRadius: 10, marginTop: 12 }}>
+            <strong>Categorie toevoegen</strong>
+            <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 10, flexWrap: "wrap" }}>
+              <label>
+                Categorie:
+                <select value={selectedCategoryId} onChange={(e) => setSelectedCategoryId(e.target.value)} style={{ marginLeft: 8 }}>
+                  <option value="">— selecteer —</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Start sort:
+                <input type="number" value={categoryStartSort} onChange={(e) => setCategoryStartSort(Number(e.target.value) || 0)} style={{ marginLeft: 8, width: 100 }} />
+              </label>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <input type="checkbox" checked={applyCategoryModifiers} onChange={(e) => setApplyCategoryModifiers(e.target.checked)} /> Modifiers toepassen
+              </label>
+              {applyCategoryModifiers && (
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <span className="order-row-meta">Modifier groepen:</span>
+                  <select multiple value={selectedGroupIds} onChange={(e) => {
+                    const opts = Array.from(e.target.selectedOptions).map((o) => o.value);
+                    setSelectedGroupIds(opts);
+                  }} style={{ minWidth: 240, height: 100 }}>
+                    {modifierGroups.map((g) => (
+                      <option key={g.id} value={g.id}>{g.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <button className="btn" disabled={adding || !selectedCategoryId} onClick={handleAddCategory}>Categorie toevoegen</button>
+            </div>
+            <div style={{ marginTop: 6, opacity: 0.7, fontSize: 12 }}>Voegt alle producten uit de categorie toe, overslaat bestaande items. Optioneel wordt een set modifier groepen op elk product toegepast.</div>
+          </div>
+
+          <div style={{ padding: 12, border: "1px solid #e5e7eb", borderRadius: 10, marginTop: 12 }}>
+            <strong>Modifiers per product</strong>
+            <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
+              {items.map((it) => (
+                <div key={it.id} className="order-row" style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "center" }}>
+                  <div>
+                    <div style={{ fontWeight: 800 }}>{it.product?.name ?? "—"}</div>
+                    <div className="order-row-meta">{it.product?.category?.name ?? "—"}</div>
+                  </div>
+                  <div>
+                    <select multiple value={selectedGroupIds} onChange={(e) => {
+                      const opts = Array.from(e.target.selectedOptions).map((o) => o.value);
+                      setSelectedGroupIds(opts);
+                    }} style={{ minWidth: 240, height: 100 }}>
+                      {modifierGroups.map((g) => (
+                        <option key={g.id} value={g.id}>{g.name}</option>
+                      ))}
+                    </select>
+                    <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
+                      <button className="chip" onClick={async () => {
+                        if (!it.product?.id) return;
+                        try { await apiSetProductModifierGroups(it.product.id, selectedGroupIds); } catch {}
+                      }}>Opslaan op product</button>
+                      <button className="chip" onClick={async () => {
+                        const catId = it.product?.category?.id;
+                        if (!catId) return;
+                        const catProducts = products.filter((p) => (p.category?.id || null) === catId);
+                        for (const p of catProducts) {
+                          try { await apiSetProductModifierGroups(p.id, selectedGroupIds); } catch {}
+                        }
+                      }}>Opslaan op categorie</button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div style={{ marginTop: 6, opacity: 0.7, fontSize: 12 }}>Tip: gebruik "Opslaan op categorie" om dezelfde modifiers op alle producten uit die categorie toe te passen.</div>
           </div>
         </>
       )}

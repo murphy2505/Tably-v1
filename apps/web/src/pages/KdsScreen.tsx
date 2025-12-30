@@ -183,6 +183,17 @@ function Column({ title, orders, actionLabel, onAction, acting, checkedLines, on
                         <span style={{ width: 16, height: 16, border: "2px solid #9ca3af", borderRadius: 3, background: isChecked ? "#10b981" : "transparent" }} />
                         <span className="line-qty">{l.qty}×</span>
                         <span className="line-title">{l.title}</span>
+                        {(() => {
+                          const groups = (l as any)?.modifiers?.groups ?? [];
+                          const names: string[] = [];
+                          for (const g of groups) {
+                            const sel = (g?.selected ?? []) as any[];
+                            for (const s of sel) if (s?.name) names.push(String(s.name));
+                          }
+                          return names.length > 0 ? (
+                            <span className="order-row-meta" style={{ marginLeft: 6 }}>{names.join(", ")}</span>
+                          ) : null;
+                        })()}
                       </button>
                     );
                   })}

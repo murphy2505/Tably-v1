@@ -441,6 +441,46 @@ ordersRouter.put("/core/orders/:id", asyncHandler(async (req, res) => {
 }));
 
 // KDS: SSE stream (accepts header x-tenant-id or query tenantId for EventSource compatibility)
+// Webshop: order status stream (per order id)
+ordersRouter.get("/core/orders/:id/events", asyncHandler(async (req, res) => {
+  const headerTenant = req.header("x-tenant-id");
+  const queryTenant = (req.query.tenantId as string | undefined) ?? undefined;
+  const tenantId = headerTenant || queryTenant;
+  if (!tenantId) return validationError(res, [{ path: ["x-tenant-id"], message: "TENANT_REQUIRED" }]);
+
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders?.();
+
+  const client: Client = { res };
+  const set = sseClients.get(tenantId) ?? new Set<Client>();
+  set.add(client);
+  sseClients.set(tenantId, set);
+
+  // Initial comment and current status snapshot
+  const orderId = String(req.params.id);
+  try {
+    const existing = await prisma.order.findFirst({ where: { id: orderId, tenantId }, select: { id: true, status: true } });
+    if (existing) {
+      res.write(`event: order\n`);
+      res.write(`data: ${JSON.stringify({ type: "ORDER_SNAPSHOT", orderId: existing.id, status: existing.status })}\n\n`);
+    }
+  } catch {}
+
+  const interval = setInterval(() => {
+    try { res.write(`: ping\n\n`); } catch {}
+  }, 15000);
+
+  req.on("close", () => {
+    clearInterval(interval);
+    const group = sseClients.get(tenantId);
+    if (group) {
+      group.delete(client);
+      if (group.size === 0) sseClients.delete(tenantId);
+    }
+  });
+}));
 ordersRouter.get("/core/kds/stream", asyncHandler(async (req, res) => {
   const headerTenant = req.header("x-tenant-id");
   const queryTenant = (req.query.tenantId as string | undefined) ?? undefined;

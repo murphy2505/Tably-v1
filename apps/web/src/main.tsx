@@ -47,9 +47,12 @@ import TicketsPage from "./pages/tickets/TicketsPage";
 // Groups removed in favor of Op Naam
 import CustomersPage from "./pages/customers/CustomersPage";
 /* Backoffice */
-import BackofficeProductsListPage from "./pages/backoffice/BackofficeProductsListPage";
-import BackofficeProductDetailPage from "./pages/backoffice/BackofficeProductDetailPage";
+// Backoffice products removed — use Assortiment products only
 // import removed: floorplan editing will live under Areas
+import WebshopLanding from "./pages/backoffice/webshop/WebshopLanding";
+import WebshopSettingsPage from "./pages/backoffice/webshop/WebshopSettingsPage";
+import WebshopMenusPage from "./pages/backoffice/webshop/WebshopMenusPage";
+import WebshopThemePage from "./pages/backoffice/webshop/WebshopThemePage";
 
 const root = createRoot(document.getElementById("root")!);
 
@@ -110,14 +113,7 @@ root.render(
             {/* Standalone (read-only) */}
             <Route path="products" element={<AssortimentProductsPage />} />
 
-            {/* Other */}
-            <Route path="backoffice">
-              <Route path="products">
-                <Route index element={<BackofficeProductsListPage />} />
-                <Route path="new" element={<BackofficeProductDetailPage />} />
-                <Route path=":id" element={<BackofficeProductDetailPage />} />
-              </Route>
-            </Route>
+            {/* Backoffice products removed */}
             <Route path="loyalty">
               <Route index element={<Loyalty />} />
               <Route path="spaarkaarten" element={<LoyaltySpaarKaartenPage />} />
@@ -141,6 +137,14 @@ root.render(
             {/* back-compat for old tables route */}
             <Route path="pos/tables" element={<Navigate to="/tables" replace />} />
             <Route path="web" element={<WebshopStatusDemo />} />
+
+            {/* Backoffice • Webshop */}
+            <Route path="backoffice/webshop">
+              <Route index element={<WebshopLanding />} />
+              <Route path="settings" element={<WebshopSettingsPage />} />
+              <Route path="menus" element={<WebshopMenusPage />} />
+              <Route path="theme" element={<WebshopThemePage />} />
+            </Route>
 
             <Route path="*" element={<Navigate to="/orders" replace />} />
           </Route>

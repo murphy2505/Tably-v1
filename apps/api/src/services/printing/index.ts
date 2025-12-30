@@ -71,10 +71,23 @@ export function buildEscposReceiptPayload(order: any, driver: "ESC_POS_TCP" | "S
   }
   text("\n");
 
-  const items = (order?.lines || []).map((l: any) => ({ title: l.title ?? "Item", qty: Number(l.qty ?? 1), unit: Number(l.priceCents ?? 0) }));
-  for (const l of items) {
-    const total = l.qty * l.unit;
-    text(`${l.qty}x ${l.title}\n`);
+  const lines = (order?.lines || []) as any[];
+  for (const l of lines) {
+    const qty = Number(l.qty ?? 1);
+    const unit = Number(l.priceCents ?? 0);
+    const total = qty * unit;
+    const title = String(l.title ?? "Item");
+    text(`${qty}x ${title}\n`);
+    // modifiers line — list selected option names
+    try {
+      const groups = (l?.modifiers?.groups ?? []) as any[];
+      const names: string[] = [];
+      for (const g of groups) {
+        const sel = (g?.selected ?? []) as any[];
+        for (const s of sel) if (s?.name) names.push(String(s.name));
+      }
+      if (names.length > 0) text(`  + ${names.join(", ")}\n`);
+    } catch {}
     const amt = (total / 100).toFixed(2).replace(".", ",");
     text(`  € ${amt}\n`);
   }

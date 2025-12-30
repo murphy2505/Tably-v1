@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import { ShoppingCart, ClipboardList, Monitor, CalendarCheck, BarChart3, Settings, Package, Gift, Utensils, Tags, Layers, Wallet, Sliders, UserCircle, Wrench, Users, Phone } from "lucide-react";
+import { ShoppingCart, ClipboardList, Monitor, CalendarCheck, BarChart3, Settings, Package, Gift, Utensils, Tags, Layers, Wallet, Sliders, UserCircle, Wrench, Users, Phone, Globe } from "lucide-react";
 
 export type NavItem = {
   path: string;
@@ -41,14 +41,7 @@ export const NAV: NavItem[] = [
   },
   { path: "/day-journal", label: "Dagjournaal", icon: CalendarCheck },
   { path: "/reports", label: "Rapportages", icon: BarChart3 },
-  {
-    path: "/backoffice",
-    label: "Backoffice",
-    icon: Settings,
-    children: [
-      { path: "/backoffice/products", label: "Producten", icon: Package },
-    ],
-  },
+  // Backoffice products nav removed; use Assortiment only
   {
     path: "/settings",
     label: "Instellingen",
@@ -57,6 +50,17 @@ export const NAV: NavItem[] = [
       { path: "/settings/personnel", label: "Personeel", icon: Users },
       { path: "/settings/hardware", label: "Hardware", icon: Wrench },
       { path: "/settings/callerid", label: "Caller ID", icon: Phone },
+    ],
+  },
+  {
+    path: "/backoffice/webshop",
+    label: "Webshop",
+    icon: Globe,
+    children: [
+      { path: "/backoffice/webshop", label: "Overzicht", icon: Monitor },
+      { path: "/backoffice/webshop/settings", label: "Instellingen", icon: Settings },
+      { path: "/backoffice/webshop/menus", label: "Menukaarten", icon: ClipboardList },
+      { path: "/backoffice/webshop/theme", label: "Thema/Branding", icon: Sliders },
     ],
   },
 ];

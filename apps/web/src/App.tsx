@@ -8,7 +8,9 @@ import { fetchActivePosMenu } from "./api/pos";
 import type { PosMenuDTO } from "./types/pos";
 import { useKds } from "./stores/kdsStore";
 import { apiGetProductModifierGroups } from "./api/pos/modifiers";
+import { apiAdjustStock, apiSetSoldOut } from "./api/pos/stock";
 import ModifierSheet from "./components/pos/ModifierSheet";
+import ProductQuickInfoSheet from "./components/pos/ProductQuickInfoSheet";
 import CustomerPanelOverlay from "./components/customers/CustomerPanelOverlay";
 import MoreActionsSheet from "./components/ui/MoreActionsSheet";
 import AfhaalSheet from "./components/pos/AfhaalSheet";
@@ -19,7 +21,7 @@ import { type DraftOrderContext } from "./components/pos/OrderContextChip";
 import TableActionsSheet from "./components/pos/TableActionsSheet";
 import { apiBookOrder } from "./api/pos/tables";
 import { apiDetachTable } from "./api/pos/orders";
-import { LogOut, UserPlus, ShoppingBag } from "lucide-react";
+import { LogOut, UserPlus, ShoppingBag, Menu } from "lucide-react";
 import { deriveOrderTitle, deriveOrderChips, normalizeOrder } from "./lib/orders/bonheader";
 import { useUi } from "./stores/uiStore";
 
@@ -154,7 +156,11 @@ export function App() {
   }, [activeOrder]);
 
   const [sheetOpen, setSheetOpen] = useState(false);
-    const [afhaalOpen, setAfhaalOpen] = useState(false);
+  const [afhaalOpen, setAfhaalOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const [infoItem, setInfoItem] = useState<PosMenuDTO["items"][number] | null>(null);
+  const [lastLongPressId, setLastLongPressId] = useState<string | null>(null);
+  const [lastLongPressAt, setLastLongPressAt] = useState<number>(0);
   const [sheetProduct, setSheetProduct] = useState<{ id: string; name: string; priceCents: number } | null>(null);
   const [sheetMenuItemId, setSheetMenuItemId] = useState<string | null>(null);
   const [sheetGroups, setSheetGroups] = useState<Array<{ id: string; name: string; minSelect: number; maxSelect: number; options: { id: string; name: string; priceDeltaCents: number }[] }>>([]);
@@ -514,14 +520,53 @@ export function App() {
             <div className="product-grid">
               {filteredItems.map((item) => {
                 const title = item.variant ? item.variant.name : item.product.name;
-                const subtitle = item.variant ? item.product.name : item.product.description ?? "";
-                const courseBadge = categoryLabelFromItem(item);
+                const tileColor = (item as any)?.variant?.tileColor || (item as any)?.product?.tileColor || null;
+                let timer: number | null = null;
+                const tileStyle: React.CSSProperties = tileColor ? { background: tileColor, borderColor: tileColor } : {};
+
+                const soldOut = (window as any).__posSoldOut?.[item.product.id] === true;
+                const markSoldOut = (next: boolean) => {
+                  try {
+                    (window as any).__posSoldOut = (window as any).__posSoldOut || {};
+                    (window as any).__posSoldOut[item.product.id] = next;
+                    // Force repaint by toggling compact flag briefly
+                    setCompact((v) => !v);
+                    setCompact((v) => !v);
+                  } catch {}
+                };
+
+                function onDown() {
+                  try { if (timer) window.clearTimeout(timer); } catch {}
+                  timer = window.setTimeout(() => {
+                    // Open info sheet
+                    setInfoItem(item);
+                    setInfoOpen(true);
+                    setLastLongPressId(item.id);
+                    setLastLongPressAt(Date.now());
+                  }, 450);
+                }
+                function onUp() {
+                  if (timer) { window.clearTimeout(timer); timer = null; }
+                }
 
                 return (
-                  <button className="product-tile" key={item.id} onClick={() => addItemToOrder(item)}>
-                    <div className="tile-badge">{courseBadge}</div>
+                  <button
+                    className={`product-tile ${soldOut ? "soldout" : ""}`}
+                    key={item.id}
+                    onClick={() => {
+                      if (lastLongPressId === item.id && Date.now() - lastLongPressAt < 800) {
+                        // Suppress click after long-press
+                        return;
+                      }
+                      addItemToOrder(item);
+                    }}
+                    onPointerDown={onDown}
+                    onPointerUp={onUp}
+                    onPointerLeave={onUp}
+                    style={tileStyle}
+                  >
                     <div className="tile-title light-text">{title}</div>
-                    {subtitle && <div className="tile-subtitle">{subtitle}</div>}
+                    {soldOut && <div className="tile-soldout">Uitverkocht</div>}
                     <div className="tile-price">{formatEuro(item.priceCents)}</div>
                   </button>
                 );
@@ -595,20 +640,6 @@ export function App() {
                   </div>
 
                   <div className="bon-meta">
-                    <div>
-                      BTW: {activeOrder?.vatBreakdown
-                        ? (() => {
-                            const vals = Object.values(activeOrder.vatBreakdown || {});
-                            if (!vals || vals.length === 0) return "—";
-                            const parts = vals
-                              .sort((a, b) => a.rateBps - b.rateBps)
-                              .filter((b) => (b?.vatCents ?? 0) > 0)
-                              .map((b) => `${(b.rateBps / 100).toFixed(0)}% ${formatEuro(b.vatCents)}`);
-                            return parts.length > 0 ? parts.join(" • ") : formatEuro(0);
-                          })()
-                        : "—"}
-                    </div>
-                    <div>Subtotaal excl. btw: {activeOrder ? formatEuro(activeOrder.subtotalExclVatCents) : "—"}</div>
                     <div>Items: {itemsCount}</div>
                   </div>
                 </>
@@ -630,6 +661,17 @@ export function App() {
                           BTW (override)
                         </div>
                       )}
+                      {(() => {
+                        const groups = (l as any)?.modifiers?.groups ?? [];
+                        const names: string[] = [];
+                        for (const g of groups) {
+                          const sel = (g?.selected ?? []) as any[];
+                          for (const s of sel) if (s?.name) names.push(String(s.name));
+                        }
+                        return names.length > 0 ? (
+                          <div className="order-row-meta">{names.join(", ")}</div>
+                        ) : null;
+                      })()}
                     </div>
                     <div className="order-line-meta">
                       <span className="qty">{l.qty}×</span>
@@ -709,6 +751,18 @@ export function App() {
 
       {/* POS Bottom Bar */}
       <div className="pos-bottombar">
+        {/* Menu trigger tile */}
+        <button
+          className="bar-btn menu-btn"
+          onClick={() => {
+            window.dispatchEvent(new Event('app:rail-toggle'));
+          }}
+        >
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+            <Menu size={16} strokeWidth={1.75} /> Menu
+          </span>
+        </button>
+
         {/* Removed: Parkeer (Phase 3) */}
         <button
           className="bar-btn"
@@ -880,6 +934,33 @@ export function App() {
           }}
         />
       )}
+
+          {/* Product quick info (long-press) */}
+          <ProductQuickInfoSheet
+            open={infoOpen}
+            item={infoItem}
+            soldOut={infoItem ? (window as any).__posSoldOut?.[infoItem.product.id] === true : false}
+            onSoldOutChange={(next) => {
+              if (!infoItem) return;
+              try {
+                (window as any).__posSoldOut = (window as any).__posSoldOut || {};
+                (window as any).__posSoldOut[infoItem.product.id] = next;
+                setInfoOpen(false);
+                (async () => {
+                  const ok = await apiSetSoldOut(infoItem.product.id, next);
+                  if (!ok.ok) setToast("Uitverkocht status opslaan mislukt");
+                })();
+              } catch {}
+            }}
+            onStockAdjust={(delta) => {
+              if (!infoItem) return;
+              (async () => {
+                const ok = await apiAdjustStock(infoItem.product.id, delta);
+                if (!ok.ok) setToast("Voorraad aanpassen mislukt");
+              })();
+            }}
+            onClose={() => setInfoOpen(false)}
+          />
 
       {/* Table actions (when order has a table) */}
       <TableActionsSheet

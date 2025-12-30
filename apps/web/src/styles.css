@@ -65,8 +65,8 @@ body {
   flex-direction: column;
   height: 100%;
   --tile-w: 180px;
-  --tile-h: 135px;
-  --tile-pad: 12px;
+  --tile-h: 48px;
+  --tile-pad: 10px;
 }
 
 .app.compact {
@@ -110,25 +110,62 @@ body {
   width: 100%;
 }
 
-.rail {
-  position: sticky;
-  top: 0;
-  height: 100%;
+/* Floating hamburger trigger (visible when rail collapsed) */
+.rail-trigger {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid #e5e7eb;
   background: #ffffff;
-  border-right: 1px solid #e5e7eb;
-  display: flex;
-  flex-direction: column;
+  color: #7c3aed;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.06);
+  cursor: pointer;
 }
 
-.rail-collapsed .rail { width: 64px; }
-.rail-expanded .rail { width: 220px; }
+.rail-trigger:active { transform: translateY(0.5px); }
+
+.rail {
+  position: fixed;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 0; /* overlay drawer hidden by default */
+  overflow: hidden;
+  background: #ffffff;
+  border-right: none;
+  display: flex;
+  flex-direction: column;
+  z-index: 50;
+  transition: width 160ms ease;
+  will-change: width;
+  pointer-events: none; /* don't block clicks when collapsed */
+}
+
+.rail-collapsed .rail { width: 0; border-right: none; }
+.rail-expanded .rail { width: 220px; border-right: 1px solid #e5e7eb; pointer-events: auto; }
 
 .app-main {
   flex: 1;
   min-width: 0;
   height: 100%;
   overflow: hidden;
+  transition: margin-left 160ms ease;
 }
+
+/* Reserve space only when global bar is present */
+.has-global-bar .app-main {
+  padding-bottom: calc(64px + env(safe-area-inset-bottom));
+}
+
+/* Push content right when rail is open */
+.rail-expanded .app-main { margin-left: 220px; }
 
 /* container moet parent-based zijn (niet vw) */
 .container {
@@ -250,6 +287,14 @@ body {
   flex-direction: column;
   gap: 6px;
   padding: 2px 0 2px 8px;
+}
+
+/* Backdrop shown when rail is expanded */
+.rail-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 24, 39, 0.35);
+  z-index: 40;
 }
 
 /* =========================
@@ -423,10 +468,14 @@ body {
   border: 1px solid #e5e7eb;
 }
 
-.tile-title { font-weight: 800; font-size: 16px; }
-.tile-subtitle { font-size: 12px; color: #6b7280; }
-.tile-price { margin-top: auto; font-weight: 800; font-size: 15px; }
+.tile-title { font-weight: 800; font-size: 14px; }
+.tile-subtitle { display: none; }
+.tile-price { position: absolute; right: 8px; bottom: 8px; font-weight: 800; font-size: 14px; }
 .light-text { color: #111827; }
+
+.product-tile.soldout { background: #fee2e2; border-color: #fecaca; }
+.product-tile.soldout .tile-title { color: #991b1b; }
+.tile-soldout { font-size: 11px; color: #991b1b; }
 
 /* =========================
    Right column (Bon + Actions)
@@ -449,6 +498,17 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+/* Assortiment product detail layout */
+.assortiment-detail-grid {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  gap: 12px;
+  padding: 12px;
+}
+
+@media (max-width: 900px) {
+  .assortiment-detail-grid { grid-template-columns: 1fr; }
 }
 .mint-glass { background: rgba(255,255,255,0.7); backdrop-filter: saturate(180%) blur(6px); border: 1px solid rgba(229, 231, 235, 0.7); }
 .settings-card .settings-card-header { display: flex; justify-content: space-between; align-items: center; }
@@ -1142,11 +1202,52 @@ body {
   border-top: 1px solid #e5e7eb;
 
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 8px;
 
   padding: 8px 10px;
   z-index: 50;
+}
+
+/* Bottom bar follows pushed layout when rail open */
+.rail-expanded .pos-bottombar {
+  left: 220px;
+  transition: left 160ms ease;
+}
+
+/* Global Bottom Bar — always visible */
+
+.global-bottombar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: env(safe-area-inset-bottom);
+  height: 56px;
+
+  background: #ffffff;
+  border-top: 1px solid #e5e7eb;
+
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+
+  padding: 8px 10px;
+  z-index: 49;
+}
+
+.rail-expanded .global-bottombar {
+  left: 220px;
+  transition: left 160ms ease;
+}
+
+/* Active highlight for Menu tile (soft old green) */
+.rail-expanded .menu-btn {
+  background: #ecfdf5; /* soft green */
+  border-color: #a7f3d0;
+  color: #065f46;
+}
+.rail-expanded .menu-btn:hover {
+  background: #e6f7ef;
 }
 
 /* buttons iets hoger & rustiger */

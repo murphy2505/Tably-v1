@@ -17,6 +17,11 @@ import {
 export const catalogRouter = Router();
 
 // ===============================
+// Webshop aggregate (mock-ready)
+// ===============================
+catalogRouter.get("/", asyncHandler(ctrl.webCatalog));
+
+// ===============================
 // Revenue Groups
 // ===============================
 catalogRouter.get("/revenue-groups", asyncHandler(ctrl.listRevenueGroups));

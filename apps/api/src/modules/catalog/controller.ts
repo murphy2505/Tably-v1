@@ -124,6 +124,41 @@ export async function deleteRevenueGroup(req: Request, res: Response) {
 }
 
 // ===============================
+// Webshop aggregate (mock)
+// ===============================
+export async function webCatalog(req: Request, res: Response) {
+  try {
+    const tenantId = getTenantIdFromRequest(req);
+    if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
+    const channel = String(req.query.channel || "");
+    const menuId = String(req.query.menuId || "");
+    if (channel !== "webshop") {
+      return res.status(400).json({ error: { message: "CHANNEL_REQUIRED", details: "Use channel=webshop" } });
+    }
+    // Mock menus + sections based on simple categories/products
+    // Filter products with visibility.webshop=true (mock: assume isActive=true)
+    const products = await prisma.product.findMany({ where: { tenantId, isActive: true }, orderBy: { sortOrder: "asc" }, select: { id: true, name: true, priceInclVatCents: true, categoryId: true } });
+    const categories = await prisma.category.findMany({ where: { tenantId, isActive: true }, orderBy: { sortOrder: "asc" }, select: { id: true, name: true } });
+    const menus = [
+      { id: "afhaal", name: "Afhalen" },
+      { id: "lunch", name: "Lunch" },
+    ];
+    if (!menuId) {
+      return res.json({ menus });
+    }
+    const sections = categories.slice(0, 5).map((c) => ({
+      id: c.id,
+      name: c.name,
+      items: products.filter((p) => p.categoryId === c.id).map((p) => ({ id: p.id, name: p.name, priceCents: p.priceInclVatCents })),
+    }));
+    return res.json({ sections });
+  } catch (err) {
+    console.error("webCatalog error", err);
+    return res.status(500).json({ error: { message: "INTERNAL_ERROR" } });
+  }
+}
+
+// ===============================
 // VAT RATES
 // ===============================
 export async function listVatRates(req: Request, res: Response) {

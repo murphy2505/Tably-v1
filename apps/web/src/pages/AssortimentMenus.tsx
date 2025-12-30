@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react";
-import { listMenus, type MenuCard } from "../api/admin/menuCards";
+import { listMenus, type MenuCard, createMenuCard } from "../api/admin/menuCards";
 import { useNavigate } from "react-router-dom";
 
 export default function AssortimentMenus() {
   const [menus, setMenus] = useState<(MenuCard & { itemsCount: number })[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newName, setNewName] = useState("Nieuwe menukaart");
+  const [newChannel, setNewChannel] = useState<"POS" | "WEB" | "BOTH">("BOTH");
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -30,22 +33,57 @@ export default function AssortimentMenus() {
 
   return (
     <div className="page">
-      <h1>Assortiment • Menukaarten</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h1>Assortiment • Menukaarten</h1>
+        <button className="btn" onClick={() => { setNewName("Nieuwe menukaart"); setNewChannel("BOTH"); setCreateOpen(true); }}>Nieuwe menukaart</button>
+      </div>
+      
 
-      {loading && <p>Menukaarten laden…</p>}
-
-      {!loading && error && (
-        <div style={{ padding: 12, border: "1px solid #e5e7eb", borderRadius: 10 }}>
-          <strong>Kon menukaarten niet laden</strong>
-          <div style={{ marginTop: 6, opacity: 0.8 }}>{error}</div>
-          <div style={{ marginTop: 10, fontFamily: "monospace", opacity: 0.8 }}>
-            Verwacht endpoint: /pos-api/core/menu-cards
+      {createOpen && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000 }} onMouseDown={(e) => { if (e.target === e.currentTarget) setCreateOpen(false); }}>
+          <div style={{ background: "#fff", borderRadius: 10, padding: 16, width: 420 }} onMouseDown={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div style={{ fontWeight: 800 }}>Nieuwe menukaart</div>
+              <button className="btn" onClick={() => setCreateOpen(false)}>Sluiten</button>
+            </div>
+            <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
+              <label style={{ display: "grid", gridTemplateColumns: "140px 1fr", alignItems: "center", gap: 8 }}>
+                <span>Naam</span>
+                <input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Bijv. Afhalen"
+                       autoFocus />
+              </label>
+              <label style={{ display: "grid", gridTemplateColumns: "140px 1fr", alignItems: "center", gap: 8 }}>
+                <span>Kanaal</span>
+                <select value={newChannel} onChange={(e) => setNewChannel(e.target.value as any)}>
+                  <option value="BOTH">Beide (POS + Web)</option>
+                  <option value="POS">Alleen POS</option>
+                  <option value="WEB">Alleen Web</option>
+                </select>
+              </label>
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+              <button className="btn" onClick={() => setCreateOpen(false)}>Annuleren</button>
+              <button className="btn primary" onClick={async () => {
+                try {
+                  const created = await createMenuCard({ name: newName.trim() || "Menukaart", channel: newChannel, isActive: true, sortOrder: (menus.length || 0) });
+                  setCreateOpen(false);
+                  navigate(`/assortiment/menus/${created.id}`);
+                } catch (e) {
+                  alert((e as any)?.message || "Aanmaken mislukt");
+                }
+              }}>Aanmaken</button>
+            </div>
           </div>
         </div>
       )}
 
       {!loading && !error && menus.length === 0 && (
-        <p>Nog geen menukaarten aangemaakt.</p>
+        <div style={{ display: "grid", gap: 8 }}>
+          <p>Nog geen menukaarten aangemaakt.</p>
+          <div>
+            <button className="btn primary" onClick={() => { setNewName("Menukaart"); setNewChannel("BOTH"); setCreateOpen(true); }}>Maak je eerste menukaart</button>
+          </div>
+        </div>
       )}
 
       {!loading && !error && menus.length > 0 && (

@@ -32,3 +32,13 @@ export async function addMenuItem(menuId: string, productId: string, sortOrder: 
   const res = await http.post<any>(`/core/menu-cards/${menuId}/items`, { productId, sortOrder });
   return res.data?.data;
 }
+
+export async function createMenuCard(input: { name: string; channel?: "POS" | "WEB" | "BOTH"; isActive?: boolean; sortOrder?: number }): Promise<MenuCard> {
+  const res = await http.post<any>(`/core/menu-cards`, input);
+  return res.data?.data;
+}
+
+export async function updateMenuCard(id: string, input: Partial<{ name: string; channel: "POS" | "WEB" | "BOTH"; isActive: boolean; sortOrder: number }>): Promise<MenuCard> {
+  const res = await http.put<any>(`/core/menu-cards/${id}`, input);
+  return res.data?.data;
+}

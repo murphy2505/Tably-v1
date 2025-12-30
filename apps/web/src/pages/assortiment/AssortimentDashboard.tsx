@@ -68,7 +68,7 @@ export default function AssortimentDashboard() {
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
         <h1 style={{ margin: 0 }}>Assortiment</h1>
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn" onClick={() => navigate("/assortiment/products")}>Nieuw product</button>
+          <button className="btn" onClick={() => navigate("/assortiment/products/new")}>Nieuw product</button>
           <button className="btn" onClick={() => navigate("/assortiment/categories")}>Categorieën</button>
           <button className="btn" onClick={() => navigate("/assortiment/menus")}>Menukaarten</button>
         </div>
