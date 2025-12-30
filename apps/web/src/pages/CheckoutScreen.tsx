@@ -37,7 +37,7 @@ export default function CheckoutScreen() {
   // Fetch the order fresh with backend totals
   const [serverOrder, setServerOrder] = useState<null | {
     id: string;
-    lines: { title: string; qty: number; priceCents: number }[];
+    lines: any[];
     subtotalExclVatCents: number;
     totalInclVatCents: number;
     vatBreakdown?: Record<string, { rateBps: number; grossCents: number; netCents: number; vatCents: number }>;
@@ -53,7 +53,7 @@ export default function CheckoutScreen() {
         if (!alive) return;
         setServerOrder({
           id: o.id,
-          lines: o.lines.map((l) => ({ title: l.title, qty: l.qty, priceCents: l.priceCents })),
+          lines: o.lines,
           subtotalExclVatCents: o.subtotalExclVatCents ?? 0,
           totalInclVatCents: o.totalInclVatCents ?? 0,
           vatBreakdown: o.vatBreakdown as any,
@@ -386,15 +386,26 @@ export default function CheckoutScreen() {
               {lines.length === 0 ? (
                 <div style={{ opacity: 0.6 }}>Geen items</div>
               ) : (
-                lines.map((l, idx) => (
-                  <div key={`${l.title}-${idx}`} className="receipt-line">
-                    <div className="receipt-line-title">{l.title}</div>
-                    <div className="receipt-line-meta">
-                      <span className="qty">{l.qty}×</span>
-                      <span className="line-total">{formatEuro(l.qty * l.priceCents)}</span>
+                lines.map((l: any, idx: number) => {
+                  const groups = (l?.modifiers?.groups ?? []) as any[];
+                  const names: string[] = [];
+                  for (const g of groups) {
+                    const sel = (g?.selected ?? []) as any[];
+                    for (const s of sel) if (s?.name) names.push(String(s.name));
+                  }
+                  return (
+                    <div key={`${l.title}-${idx}`} className="receipt-line">
+                      <div className="receipt-line-title">{l.title}</div>
+                      {names.length > 0 && (
+                        <div className="receipt-line-sub">+ {names.join(", ")}</div>
+                      )}
+                      <div className="receipt-line-meta">
+                        <span className="qty">{l.qty}×</span>
+                        <span className="line-total amount-box">{formatEuro(l.qty * l.priceCents)}</span>
+                      </div>
                     </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
 

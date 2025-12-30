@@ -50,44 +50,57 @@ export default function OrderDetailView() {
 
   return (
     <div className="page" style={{ background: "#f9fafb", minHeight: "100vh", display: "grid", gridTemplateRows: "auto 1fr" }}>
-      {/* Sticky header */}
-      <div style={{ position: "sticky", top: 0, zIndex: 10, background: "#f9fafb", borderBottom: "1px solid #e5e7eb" }}>
-        <div style={{ padding: 12, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <div>
-            <div style={{ fontWeight: 800 }}>{ctx}</div>
-            <div style={{ color: "#6b7280", fontSize: 12 }}>Bon {id?.slice(-6)}</div>
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            {/* Subtle customer icon */}
-            {order && (
-              <button
-                className="btn"
-                title={order.customer ? "Klant bekijken" : "Klant toevoegen"}
-                onClick={() => navigate(`/customers?pickForOrder=active&returnTo=/orders/${order.id}`)}
-                onContextMenu={async (e) => { e.preventDefault(); if (!order?.id) return; try { await apiUnlinkCustomerFromOrder(order.id); const fresh = await apiGetOrder(order.id); setOrder(fresh); } catch {} }}
-                style={{ display: "inline-flex", alignItems: "center", gap: 6 }}
-              >
-                <span role="img" aria-label="customer">👤</span>
-                <span style={{ color: order.customer ? "#111827" : "#0ea5e9" }}>{order.customer ? (order.customer.name || order.customer.phoneE164 || "Klant") : "Voeg klant toe"}</span>
-              </button>
-            )}
-            <button className="btn" onClick={() => navigate(-1)}>Terug</button>
-          </div>
-        </div>
-      </div>
-
       {/* Content */}
       <div style={{ padding: 16, display: "grid", gap: 12 }}>
-        {/* Actions */}
+        {/* Actions row */}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+          {order && (order.status === "OPEN" || order.status === "PARKED") && (
+            <button className="btn primary" disabled={!!acting} onClick={sendToKitchen}>Bevestigen & Start</button>
+          )}
+          <button className="btn" onClick={() => { if (id) { setActiveOrderId(id); navigate("/pos"); } }}>Verder bestellen</button>
+          <button className="btn" onClick={() => id && navigate(`/tables?pickForOrder=active&returnTo=/orders/${id}`)}>Wijzig tafel</button>
+          <button className="btn success" onClick={() => id && navigate("/checkout", { state: { orderId: id } })} disabled={!order || (order.lines || []).length === 0}>Betaal</button>
+          <button className="btn danger" disabled={!!acting} onClick={cancel}>Annuleren</button>
+          <button className="btn" onClick={() => navigate("/orders")}>Terug naar Bestellingen</button>
+        </div>
+
+        {/* Bon content in a single container */}
         <div style={{ background: "#fff", borderRadius: 12, border: "1px solid #e5e7eb", padding: 12 }}>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {/* 2026: Confirmation flow */}
-            {order && (order.status === "OPEN" || order.status === "PARKED") && (
-              <button className="btn primary" disabled={!!acting} onClick={sendToKitchen}>Bevestigen & Start</button>
-            )}
-            <button className="btn" onClick={() => { if (id) { setActiveOrderId(id); navigate("/pos"); } }}>Verder bestellen</button>
-            <button className="btn" onClick={() => id && navigate(`/tables?pickForOrder=active&returnTo=/orders/${id}`)}>Wijzig tafel</button>
-            <button className="btn success" onClick={() => id && navigate("/checkout", { state: { orderId: id } })} disabled={!order || (order.lines || []).length === 0}>Betaal</button>
+          {loading && <div>Bezig met laden…</div>}
+          {error && <div style={{ color: "#b91c1c" }}>{error}</div>}
+          {order && (
+            <div style={{ display: "grid", gap: 10 }}>
+              {/* Optional subheader with total */}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                <div style={{ fontWeight: 800 }}>{ctx}</div>
+                <div className="amount-box">{total}</div>
+              </div>
+              {(order.lines || []).map((l: any) => {
+                const groups = (l?.modifiers?.groups ?? []) as any[];
+                const names: string[] = [];
+                for (const g of groups) {
+                  const sel = (g?.selected ?? []) as any[];
+                  for (const s of sel) if (s?.name) names.push(String(s.name));
+                }
+                return (
+                  <div key={l.id} className="receipt-line">
+                    <div>
+                      <div className="receipt-line-title">{l.title}</div>
+                      {names.length > 0 && (
+                        <div className="receipt-line-sub">+ {names.join(", ")}</div>
+                      )}
+                    </div>
+                    <div className="receipt-line-meta">
+                      <span className="qty">{l.qty}×</span>
+                      <span className="line-total amount-box">{euro(l.qty * l.priceCents)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
             <button className="btn danger" disabled={!!acting} onClick={cancel}>Annuleren</button>
             <button className="btn" onClick={() => navigate("/orders")}>Terug naar Bestellingen</button>
           </div>
@@ -99,13 +112,26 @@ export default function OrderDetailView() {
           {error && <div style={{ color: "#b91c1c" }}>{error}</div>}
           {order && (
             <div style={{ display: "grid", gap: 8 }}>
-              {(order.lines || []).map((l) => (
-                <div key={l.id} style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: 8 }}>
-                  <span>{l.title}</span>
-                  <span>{l.qty}×</span>
-                  <span style={{ fontVariantNumeric: "tabular-nums" }}>{euro(l.qty * l.priceCents)}</span>
-                </div>
-              ))}
+              {(order.lines || []).map((l: any) => {
+                const groups = (l?.modifiers?.groups ?? []) as any[];
+                const names: string[] = [];
+                for (const g of groups) {
+                  const sel = (g?.selected ?? []) as any[];
+                  for (const s of sel) if (s?.name) names.push(String(s.name));
+                }
+                return (
+                  <div key={l.id} style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: 8 }}>
+                    <div>
+                      <div>{l.title}</div>
+                      {names.length > 0 && (
+                        <div style={{ color: "#6b7280", fontSize: 12 }}>+ {names.join(", ")}</div>
+                      )}
+                    </div>
+                    <span>{l.qty}×</span>
+                    <span style={{ fontVariantNumeric: "tabular-nums" }}>{euro(l.qty * l.priceCents)}</span>
+                  </div>
+                );
+              })}
               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800 }}>
                 <span>Totaal</span>
                 <span>{total}</span>

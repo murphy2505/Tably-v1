@@ -48,14 +48,14 @@ export function escposAsciiSafe(input: string): string {
 // Minimal ESC/POS receipt builder (UTF-8 to bytes + cut command)
 export function buildEscposReceiptPayload(order: any, driver: "ESC_POS_TCP" | "STAR_ESC_POS_TCP", asciiMode: boolean = true): Buffer {
   const ESC = 0x1b; const GS = 0x1d;
-  const lines: number[] = [];
-  const push = (...nums: number[]) => { lines.push(...nums); };
+  const bytes: number[] = [];
+  const push = (...nums: number[]) => { bytes.push(...nums); };
   const text = (s: string) => {
     if (asciiMode) {
       const safe = escposAsciiSafe(s);
-      lines.push(...Buffer.from(safe, "ascii"));
+      bytes.push(...Buffer.from(safe, "ascii"));
     } else {
-      lines.push(...Buffer.from(s, "utf8"));
+      bytes.push(...Buffer.from(s, "utf8"));
     }
   };
 
@@ -71,8 +71,8 @@ export function buildEscposReceiptPayload(order: any, driver: "ESC_POS_TCP" | "S
   }
   text("\n");
 
-  const lines = (order?.lines || []) as any[];
-  for (const l of lines) {
+  const orderLines = (order?.lines || []) as any[];
+  for (const l of orderLines) {
     const qty = Number(l.qty ?? 1);
     const unit = Number(l.priceCents ?? 0);
     const total = qty * unit;
@@ -92,7 +92,9 @@ export function buildEscposReceiptPayload(order: any, driver: "ESC_POS_TCP" | "S
     text(`  € ${amt}\n`);
   }
   text("\n");
-  const subtotal = typeof order?.subtotalExclVatCents === "number" ? order.subtotalExclVatCents : items.reduce((s, it) => s + it.qty * it.unit, 0);
+  const subtotal = typeof order?.subtotalExclVatCents === "number"
+    ? order.subtotalExclVatCents
+    : orderLines.reduce((s, it) => s + Number(it.qty ?? 1) * Number(it.priceCents ?? 0), 0);
   const vat = typeof order?.vatCents === "number" ? order.vatCents : 0;
   const total = typeof order?.totalInclVatCents === "number" ? order.totalInclVatCents : subtotal + vat;
   text(`Subtotaal: € ${(subtotal/100).toFixed(2).replace(".", ",")}\n`);
@@ -103,5 +105,5 @@ export function buildEscposReceiptPayload(order: any, driver: "ESC_POS_TCP" | "S
   if (driver === "STAR_ESC_POS_TCP") { push(ESC, 0x64, 0x03); push(ESC, 0x69); }
   else { push(ESC, 0x64, 0x05); push(GS, 0x56, 0x00); }
 
-  return Buffer.from(lines);
+  return Buffer.from(bytes);
 }

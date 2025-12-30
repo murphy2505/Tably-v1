@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { fetchOrdersList, type OrderListItem } from "../api/orders";
 import { apiPrintReceipt } from "../api/print";
+import { apiGetOrder, type OrderDTO } from "../api/pos/orders";
 import { usePosSession } from "../stores/posSessionStore";
 
 function formatEuro(cents: number): string {
@@ -49,6 +50,24 @@ export default function OrdersPage() {
   const [dateQuick, setDateQuick] = useState<DateQuick>(() => (localStorage.getItem("orders.date") as DateQuick) || "TODAY");
 
   const [actingId, setActingId] = useState<string | null>(null);
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<OrderDTO | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      if (!selectedOrderId) { setSelectedOrder(null); return; }
+      try {
+        const o = await apiGetOrder(selectedOrderId);
+        if (!alive) return;
+        setSelectedOrder(o);
+      } catch (_e) {
+        if (!alive) return;
+        setSelectedOrder(null);
+      }
+    })();
+    return () => { alive = false; };
+  }, [selectedOrderId]);
 
   async function load() {
     setLoading(true);
@@ -202,7 +221,7 @@ export default function OrdersPage() {
           )}
 
           {!loading && !error && filtered.map((o) => (
-            <div key={o.id} className="order-row" onClick={() => { setActiveOrderId(o.id); navigate("/pos"); }}>
+            <div key={o.id} className={`order-row ${selectedOrderId === o.id ? "rail-active" : ""}`} onClick={() => { setSelectedOrderId(o.id); }}>
               <div className="order-row-left">
                 <div className="order-row-number">{displayNumber(o)}</div>
                 <div className="order-row-meta">
@@ -233,9 +252,53 @@ export default function OrdersPage() {
           ))}
         </div>
 
-        <div className="orders-detail-panel">
-          {/* Phase 2: detail panel (stub) */}
-          <div className="orders-detail-stub">Selecteer een bon voor details</div>
+        <div className="orders-detail-panel" style={{ background: "#fff", borderRadius: 12, border: "1px solid #e5e7eb" }}>
+          {!selectedOrderId && <div className="orders-detail-stub">Selecteer een bon voor details</div>}
+          {selectedOrderId && !selectedOrder && <div style={{ padding: 12 }}>Bon laden…</div>}
+          {selectedOrder && (
+            <div style={{ padding: 12, display: "grid", gap: 10 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
+                <div style={{ fontWeight: 800 }}>{displayNumber({
+                  id: selectedOrder.id,
+                  status: selectedOrder.status as any,
+                  createdAt: selectedOrder.createdAt,
+                  updatedAt: selectedOrder.updatedAt || selectedOrder.createdAt,
+                  totalInclVatCents: selectedOrder.totalInclVatCents ?? selectedOrder.lines.reduce((s, l) => s + l.qty * l.priceCents, 0),
+                  receiptLabel: (selectedOrder as any).receiptLabel ?? null,
+                  draftLabel: (selectedOrder as any).draftLabel ?? null,
+                  draftNo: (selectedOrder as any).draftNo ?? null,
+                  customerName: (selectedOrder as any).customer?.name || (selectedOrder as any).customer?.phoneE164 || null,
+                } as any)}</div>
+                <div className="amount-box">{formatEuro(selectedOrder.totalInclVatCents ?? selectedOrder.lines.reduce((s, l) => s + l.qty * l.priceCents, 0))}</div>
+              </div>
+              <div>
+                {(selectedOrder.lines || []).map((l: any) => {
+                  const groups = (l?.modifiers?.groups ?? []) as any[];
+                  const names: string[] = [];
+                  for (const g of groups) {
+                    const sel = (g?.selected ?? []) as any[];
+                    for (const s of sel) if (s?.name) names.push(String(s.name));
+                  }
+                  return (
+                    <div key={l.id} className="receipt-line" style={{ padding: "8px 0", borderBottom: "1px solid #f1f5f9" }}>
+                      <div>
+                        <div className="receipt-line-title">{l.title}</div>
+                        {names.length > 0 && <div className="receipt-line-sub">+ {names.join(", ")}</div>}
+                      </div>
+                      <div className="receipt-line-meta">
+                        <span className="qty">{l.qty}×</span>
+                        <span className="line-total amount-box">{formatEuro(l.qty * l.priceCents)}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <button className="btn" onClick={() => { setActiveOrderId(selectedOrder.id); navigate("/pos"); }}>Open in POS</button>
+                <button className="btn" onClick={() => apiPrintReceipt(selectedOrder.id).catch(() => {})}>Print</button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

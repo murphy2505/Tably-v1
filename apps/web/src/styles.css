@@ -935,6 +935,22 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Subline for modifiers under the title */
+.receipt-line-sub {
+  color: #6b7280;
+  font-size: 12px;
+}
+
+/* Emphasized amount box on the right for readability */
+.amount-box {
+  display: inline-block;
+  padding: 4px 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  font-weight: 800;
+}
+
 .receipt-footer-sticky {
   position: sticky;
   bottom: 0;
