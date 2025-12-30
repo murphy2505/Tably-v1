@@ -12,7 +12,7 @@ export async function fetchActivePosMenu(_signal?: AbortSignal): Promise<ActiveP
   const cards = res.data.menuCards || [];
   if (!cards.length) return { data: null };
   const items: PosMenuItemDTO[] = cards
-    .flatMap((c) => c.items.map((it) => ({ ...it, _cardSort: c.sortOrder })))
+    .flatMap((c) => c.items.map((it) => ({ ...it, _cardSort: c.sortOrder, _cardId: c.id })))
     .sort((a: any, b: any) => (a._cardSort - b._cardSort) || (a.sortOrder - b.sortOrder))
     .map((it: any) => ({
       id: it.id,

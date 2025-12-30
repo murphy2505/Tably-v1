@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ShoppingCart, Globe, TabletSmartphone, Pencil } from "lucide-react";
+import { apiListProducts, type Product as ApiProduct } from "../../api/pos/products";
 
 /* ======================
    Types
@@ -15,7 +16,7 @@ type Visibility = {
 type Product = {
   id: string;
   name: string;
-  category: string;
+  category: string; // label
   status: "ACTIEF" | "UITVERKOCHT";
   priceCents: number;
   variantCount: number;
@@ -44,58 +45,58 @@ function initials(name: string) {
 }
 
 /* ======================
-   Mock data
-====================== */
-
-const MOCK_PRODUCTS: Product[] = [
-  {
-    id: "p1",
-    name: "Friet Klein",
-    category: "Friet",
-    status: "ACTIEF",
-    priceCents: 295,
-    variantCount: 0,
-    visibility: { pos: true, webshop: true },
-  },
-  {
-    id: "p2",
-    name: "Friet Groot",
-    category: "Friet",
-    status: "ACTIEF",
-    priceCents: 395,
-    variantCount: 0,
-    visibility: { pos: true, webshop: true, kiosk: true },
-  },
-  {
-    id: "p3",
-    name: "Frikandel",
-    category: "Snacks",
-    status: "UITVERKOCHT",
-    priceCents: 265,
-    variantCount: 2,
-    visibility: { pos: true },
-  },
-];
-
-/* ======================
    Component
 ====================== */
 
 export default function AssortimentProductsPage() {
   const navigate = useNavigate();
 
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [status, setStatus] = useState<"" | "ACTIEF" | "UITVERKOCHT">("");
   const [visibility, setVisibility] = useState<Visibility>({});
 
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        setError(null);
+        setLoading(true);
+        const list = await apiListProducts();
+        if (!alive) return;
+        const mapped: Product[] = (list || []).map((p: ApiProduct) => ({
+          id: p.id,
+          name: p.name,
+          category: p.category?.name || "—",
+          status: p.isActive ? "ACTIEF" : "UITVERKOCHT",
+          priceCents: p.basePriceCents || 0,
+          variantCount: Array.isArray((p as any).variants) ? (p as any).variants.length : 0,
+          visibility: { pos: true },
+          imageUrl: (p as any).imageUrl || null,
+        }));
+        setProducts(mapped);
+      } catch (e: any) {
+        if (!alive) return;
+        setError(e?.message || "Kon producten niet laden");
+        setProducts([]);
+      } finally {
+        if (!alive) return;
+        setLoading(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, []);
+
   const categories = useMemo(
-    () => Array.from(new Set(MOCK_PRODUCTS.map(p => p.category))),
-    []
+    () => Array.from(new Set(products.map(p => p.category))).filter((c) => c && c !== "—"),
+    [products]
   );
 
   const filtered = useMemo(() => {
-    return MOCK_PRODUCTS.filter(p => {
+    return products.filter(p => {
       if (search && !p.name.toLowerCase().includes(search.toLowerCase())) return false;
       if (category && p.category !== category) return false;
       if (status && p.status !== status) return false;
@@ -104,7 +105,7 @@ export default function AssortimentProductsPage() {
       if (visibility.kiosk && !p.visibility.kiosk) return false;
       return true;
     });
-  }, [search, category, status, visibility]);
+  }, [products, search, category, status, visibility]);
 
   function toggleVisibility(key: keyof Visibility) {
     setVisibility(v => ({ ...v, [key]: !v[key] }));
@@ -165,6 +166,12 @@ export default function AssortimentProductsPage() {
 
       {/* ================= List ================= */}
       <div style={{ flex: 1, overflow: "auto", padding: 12 }}>
+        {loading && <div>Producten laden…</div>}
+        {!loading && error && (
+          <div style={{ background: "#fee2e2", color: "#991b1b", padding: 12, borderRadius: 8, marginBottom: 12 }}>
+            {error}
+          </div>
+        )}
         <div style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 8 }}>
           {/* Header row */}
           <div

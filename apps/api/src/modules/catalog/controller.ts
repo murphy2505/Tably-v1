@@ -165,11 +165,31 @@ export async function listVatRates(req: Request, res: Response) {
   try {
     const tenantId = getTenantIdFromRequest(req);
     if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
-    const data = await prisma.vatRate.findMany({
+    let data = await prisma.vatRate.findMany({
       where: { tenantId, isActive: true },
       orderBy: { sortOrder: "asc" },
       select: { id: true, name: true, rate: true }, // rate vs rateBps checken
     });
+    // Seed defaults when tenant has no VAT rates yet
+    if (!data || data.length === 0) {
+      try {
+        await prisma.vatRate.createMany({
+          data: [
+            { tenantId, name: "BTW 0%", rate: 0, sortOrder: 0, isActive: true },
+            { tenantId, name: "BTW 9%", rate: 9, sortOrder: 10, isActive: true },
+            { tenantId, name: "BTW 21%", rate: 21, sortOrder: 20, isActive: true },
+          ],
+          skipDuplicates: true,
+        });
+      } catch (seedErr) {
+        console.warn("Seed VAT rates failed", seedErr);
+      }
+      data = await prisma.vatRate.findMany({
+        where: { tenantId, isActive: true },
+        orderBy: { sortOrder: "asc" },
+        select: { id: true, name: true, rate: true },
+      });
+    }
     return res.json({ data });
   } catch (err) {
     console.error("listVatRates error", err);

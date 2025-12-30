@@ -1,6 +1,10 @@
 import { useMemo, useState, useEffect, useRef } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ShoppingCart, Globe, TabletSmartphone, Image as ImageIcon } from "lucide-react";
+import { apiGetProduct, apiCreateProduct, apiUpdateProduct, type Product } from "../../api/pos/products";
+import { apiListCategories, type CategoryDTO } from "../../api/pos/categories";
+import { apiListProductGroups, type ProductGroupDTO } from "../../api/pos/product-groups";
+import { apiListVatRates, type VatRateDTO } from "../../api/pos/vatRates";
 
 type Visibility = { pos?: boolean; webshop?: boolean; kiosk?: boolean };
 type Variant = { id: string; name: string; priceCents: number; tileColor?: string | null; isActive: boolean; isSoldOut?: boolean };
@@ -9,6 +13,7 @@ type ProductState = {
   name: string;
   shortName?: string;
   category?: string;
+  productGroupId?: string;
   vatRate?: string;
   kdsStation?: string;
   tags?: string[];
@@ -48,6 +53,7 @@ export default function AssortimentProductDetailPage() {
     name: isNew ? "" : "Product",
     shortName: "",
     category: "",
+    productGroupId: "",
     vatRate: "",
     kdsStation: "",
     tags: [],
@@ -67,6 +73,45 @@ export default function AssortimentProductDetailPage() {
 
   useEffect(() => { setImgPreview(state.imageUrl || null); }, [state.imageUrl]);
 
+  const [categories, setCategories] = useState<CategoryDTO[]>([]);
+  const [groups, setGroups] = useState<ProductGroupDTO[]>([]);
+  const [vatRates, setVatRates] = useState<VatRateDTO[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const [c, g, v] = await Promise.all([
+          apiListCategories(),
+          apiListProductGroups().catch(() => [] as ProductGroupDTO[]),
+          apiListVatRates().catch(() => [] as VatRateDTO[]),
+        ]);
+        if (!alive) return;
+        setCategories(c || []);
+        setGroups(g || []);
+        setVatRates(v || []);
+        if (!isNew && id) {
+          try {
+            const p = await apiGetProduct(id);
+            if (!alive || !p) return;
+            setState((s) => ({
+              ...s,
+              name: p.name,
+              category: p.category?.id || "",
+              productGroupId: p.productGroup?.id || "",
+              vatRate: p.vatRate?.id || "",
+              singlePriceCents: p.basePriceCents || 0,
+              flags: { ...s.flags, active: p.isActive },
+            }));
+          } catch {}
+        }
+      } catch (err) {
+        console.warn("AssortimentProductDetailPage init failed", err);
+      }
+    })();
+    return () => { alive = false; };
+  }, [id, isNew]);
+
   function onFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -77,12 +122,51 @@ export default function AssortimentProductDetailPage() {
 
   const statusChip = state.flags.soldOut ? { label: "Uitverkocht", bg: "#fee2e2", border: "#fecaca", color: "#991b1b" } : { label: "Actief", bg: "#ecfdf5", border: "#a7f3d0", color: "#065f46" };
 
-  function onSave() {
-    // Mock save: log product object
-    // eslint-disable-next-line no-console
-    console.log("Save product", state);
-    alert("Product opgeslagen (mock)");
-    navigate("/assortiment/products");
+  async function onSave() {
+    try {
+      const creating = isNew;
+      const name = (state.name || "").trim();
+      const basePriceCents = Number(state.singlePriceCents || 0);
+      const categoryId = (state.category || "");
+      const productGroupId = state.productGroupId || "";
+      const vatRateId = (state.vatRate || "") || null;
+
+      // Ensure required fields on create
+      if (creating) {
+        if (!categoryId || !productGroupId) {
+          alert("Kies een categorie en een productgroep");
+          return;
+        }
+      }
+      if (!name) {
+        alert("Naam is verplicht");
+        return;
+      }
+
+      const payload: any = {
+        name,
+        basePriceCents,
+        isActive: !!state.flags.active,
+        categoryId: creating ? categoryId : (categoryId || null),
+        productGroupId: creating ? productGroupId : (productGroupId || null),
+        vatRateId,
+      };
+      if (creating) {
+        await apiCreateProduct(payload);
+      } else if (id) {
+        await apiUpdateProduct(id, payload);
+      }
+      navigate("/assortiment/products");
+    } catch (e: any) {
+      const serverMsg = e?.response?.data?.error?.message || e?.message;
+      const details = e?.response?.data?.error?.details;
+      if (serverMsg === "VALIDATION_ERROR" && Array.isArray(details)) {
+        const fields = details.map((d: any) => String(d?.path?.[0] || "")).filter(Boolean);
+        alert(`Validatie mislukt: ${fields.join(", ")}`);
+      } else {
+        alert(serverMsg || "Opslaan mislukt");
+      }
+    }
   }
 
   function removeVariant(idx: number) {
@@ -147,15 +231,8 @@ export default function AssortimentProductDetailPage() {
             <div className="settings-card" style={{ padding: 12 }}>
               <div className="settings-card-header"><div className="settings-card-title">Snelle categorieën</div></div>
               <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {[
-                  "Dranken",
-                  "Koffie & Thee",
-                  "Snacks",
-                  "Maaltijden",
-                  "Desserts",
-                  "Ontbijt",
-                ].map((c) => (
-                  <button key={c} className="chip" onClick={() => setState(s => ({ ...s, category: c }))}>{c}</button>
+                {(categories || []).slice(0, 12).map((c) => (
+                  <button key={c.id} className="chip" onClick={() => setState(s => ({ ...s, category: c.id }))}>{c.name}</button>
                 ))}
               </div>
             </div>
@@ -198,8 +275,30 @@ export default function AssortimentProductDetailPage() {
             <div className="settings-form" style={{ gridTemplateColumns: "1fr 1fr", gap: 12 }}>
               <label className="settings-input"><span>Productnaam</span><input value={state.name} onChange={e => setState(s => ({ ...s, name: e.target.value }))} /></label>
               <label className="settings-input"><span>Korte naam (tile)</span><input value={state.shortName || ""} onChange={e => setState(s => ({ ...s, shortName: e.target.value }))} /></label>
-              <label className="settings-input"><span>Categorie</span><input value={state.category || ""} onChange={e => setState(s => ({ ...s, category: e.target.value }))} /></label>
-              <label className="settings-input"><span>BTW-tarief</span><input value={state.vatRate || ""} onChange={e => setState(s => ({ ...s, vatRate: e.target.value }))} /></label>
+              <label className="settings-input"><span>Categorie</span>
+                <select value={state.category || ""} onChange={e => setState(s => ({ ...s, category: e.target.value }))}>
+                  <option value="">— kies —</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="settings-input"><span>Productgroep</span>
+                <select value={state.productGroupId || ""} onChange={e => setState(s => ({ ...s, productGroupId: e.target.value }))}>
+                  <option value="">— kies —</option>
+                  {groups.filter((g) => g.isActive !== false).map((g) => (
+                    <option key={g.id} value={g.id}>{g.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="settings-input"><span>BTW-tarief</span>
+                <select value={state.vatRate || ""} onChange={e => setState(s => ({ ...s, vatRate: e.target.value }))}>
+                  <option value="">— standaard —</option>
+                  {vatRates.map((r) => (
+                    <option key={r.id} value={r.id}>{r.name}</option>
+                  ))}
+                </select>
+              </label>
               <label className="settings-input"><span>KDS / Bereidingsplaats</span><input value={state.kdsStation || ""} onChange={e => setState(s => ({ ...s, kdsStation: e.target.value }))} /></label>
               <label className="settings-input"><span>Tags</span><input value={(state.tags || []).join(", ")} onChange={e => setState(s => ({ ...s, tags: e.target.value.split(",").map(t => t.trim()).filter(Boolean) }))} /></label>
               <div style={{ gridColumn: "1 / -1", fontSize: 12, color: "#6b7280" }}>Vul de basisgegevens van het product in.</div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useParams } from "react-router-dom";
 import { getMenu, addMenuItem, type MenuCard, type MenuCardItem } from "../api/admin/menuCards";
 import { apiListProducts, type Product } from "../api/pos/products";
@@ -10,6 +11,7 @@ function euro(cents: number) {
 }
 
 export default function AssortimentMenuDetail() {
+  const navigate = useNavigate();
   const { menuId } = useParams();
   const [menu, setMenu] = useState<MenuCard | null>(null);
   const [items, setItems] = useState<MenuCardItem[]>([]);
@@ -58,11 +60,11 @@ export default function AssortimentMenuDetail() {
     try {
       setAdding(true);
       const created = await addMenuItem(menuId, selectedProductId, sortOrder || 0);
-      setItems((prev) => {
-        const next = prev.concat(created);
-        next.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-        return next;
-      });
+      try {
+        const refreshed = await getMenu(menuId);
+        setMenu(refreshed);
+        setItems((refreshed.items || []).slice().sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)));
+      } catch {}
       setSelectedProductId("");
       setSortOrder(0);
     } catch (e) {
@@ -84,15 +86,15 @@ export default function AssortimentMenuDetail() {
         if (exists) continue;
         const created = await addMenuItem(menuId, p.id, sort);
         sort += 1;
-        setItems((prev) => {
-          const next = prev.concat(created);
-          next.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-          return next;
-        });
         if (applyCategoryModifiers && selectedGroupIds.length > 0) {
           try { await apiSetProductModifierGroups(p.id, selectedGroupIds); } catch {}
         }
       }
+      try {
+        const refreshed = await getMenu(menuId);
+        setMenu(refreshed);
+        setItems((refreshed.items || []).slice().sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)));
+      } catch {}
     } catch (e) {
       setError(e instanceof Error ? e.message : "Kon categorie niet toevoegen");
     } finally {
@@ -102,7 +104,12 @@ export default function AssortimentMenuDetail() {
 
   return (
     <div className="page">
-      <h1>Menukaart • {menu?.name ?? "laden…"}</h1>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <h1>Menukaart • {menu?.name ?? "laden…"}</h1>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button className="btn" onClick={() => navigate("/assortiment/menus")}>Terug naar overzicht</button>
+        </div>
+      </div>
 
       {loading && <p>Menu laden…</p>}
       {!loading && error && (

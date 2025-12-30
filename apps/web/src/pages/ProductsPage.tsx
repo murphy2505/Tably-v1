@@ -64,12 +64,20 @@ export default function ProductsPage() {
 
   async function onSave() {
     try {
+      const creating = !editing;
+      // For new products, category and product group are required by the API
+      if (creating) {
+        if (!formCategoryId || !formProductGroupId) {
+          alert("Selecteer een categorie en productgroep voor nieuwe producten.");
+          return;
+        }
+      }
       const payload = {
         name: formName.trim(),
         basePriceCents: parseEuroToCents(formEuro),
         isActive: formIsActive,
-        categoryId: formCategoryId || null,
-        productGroupId: formProductGroupId || null,
+        categoryId: creating ? formCategoryId : (formCategoryId || null),
+        productGroupId: creating ? formProductGroupId : (formProductGroupId || null),
         vatRateId: formVatRateId || null,
       };
       if (!payload.name) {
@@ -86,7 +94,14 @@ export default function ProductsPage() {
       await loadAll();
     } catch (e: any) {
       console.error(e);
-      alert(e?.message || "Opslaan mislukt");
+      const serverMsg = e?.response?.data?.error?.message || e?.message;
+      const details = e?.response?.data?.error?.details;
+      if (serverMsg === "VALIDATION_ERROR" && Array.isArray(details)) {
+        const fields = details.map((d: any) => String(d?.path?.[0] || "")).filter(Boolean);
+        alert(`Validatie mislukt: ${fields.join(", ")}`);
+      } else {
+        alert(serverMsg || "Opslaan mislukt");
+      }
     }
   }
 

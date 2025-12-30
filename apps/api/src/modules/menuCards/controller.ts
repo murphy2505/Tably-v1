@@ -116,7 +116,7 @@ export async function activeMenuCards(req: Request, res: Response) {
         schedules: true,
         items: {
           include: {
-            product: { include: { vatRate: true } },
+            product: { include: { category: true, vatRate: true } },
             variant: true,
             modifierGroups: {
               where: { isActive: true },
@@ -152,6 +152,7 @@ export async function activeMenuCards(req: Request, res: Response) {
           imageUrl: it.product.imageUrl,
           vatRateBps: ((it.product.vatRate?.rate ?? 21) * 100),
           allergenTags: it.product.allergenTags,
+          category: it.product.category ? { id: it.product.category.id, name: it.product.category.name } : null,
         } : null,
         variant: it.variant ? { id: it.variant.id, name: it.variant.name } : null,
         priceCents: (it.variant?.priceOverrideCents ?? it.product?.basePriceCents ?? 0),

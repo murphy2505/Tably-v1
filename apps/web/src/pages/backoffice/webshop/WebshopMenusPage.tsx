@@ -155,7 +155,7 @@ export default function WebshopMenusPage() {
           <div style={{ background: "#fff", borderRadius: 10, padding: 16, width: 420 }} onMouseDown={(e) => e.stopPropagation()}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div style={{ fontWeight: 800 }}>Nieuwe menukaart</div>
-              <button className="btn" onClick={() => setCreateOpen(false)}>Sluiten</button>
+              <button className="btn" onClick={() => setCreateOpen(false)}>Annuleren</button>
             </div>
             <div style={{ display: "grid", gap: 10, marginTop: 12 }}>
               <label style={{ display: "grid", gridTemplateColumns: "140px 1fr", alignItems: "center", gap: 8 }}>
@@ -183,7 +183,7 @@ export default function WebshopMenusPage() {
                 } catch (e) {
                   alert((e as any)?.message || "Aanmaken mislukt");
                 }
-              }}>Aanmaken</button>
+              }}>Opslaan</button>
             </div>
           </div>
         </div>

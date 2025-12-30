@@ -101,45 +101,6 @@ export default function OrderDetailView() {
           )}
         </div>
       </div>
-            <button className="btn danger" disabled={!!acting} onClick={cancel}>Annuleren</button>
-            <button className="btn" onClick={() => navigate("/orders")}>Terug naar Bestellingen</button>
-          </div>
-        </div>
-
-        {/* Lines */}
-        <div style={{ background: "#fff", borderRadius: 12, border: "1px solid #e5e7eb", padding: 12 }}>
-          {loading && <div>Bezig met laden…</div>}
-          {error && <div style={{ color: "#b91c1c" }}>{error}</div>}
-          {order && (
-            <div style={{ display: "grid", gap: 8 }}>
-              {(order.lines || []).map((l: any) => {
-                const groups = (l?.modifiers?.groups ?? []) as any[];
-                const names: string[] = [];
-                for (const g of groups) {
-                  const sel = (g?.selected ?? []) as any[];
-                  for (const s of sel) if (s?.name) names.push(String(s.name));
-                }
-                return (
-                  <div key={l.id} style={{ display: "grid", gridTemplateColumns: "1fr auto auto", gap: 8 }}>
-                    <div>
-                      <div>{l.title}</div>
-                      {names.length > 0 && (
-                        <div style={{ color: "#6b7280", fontSize: 12 }}>+ {names.join(", ")}</div>
-                      )}
-                    </div>
-                    <span>{l.qty}×</span>
-                    <span style={{ fontVariantNumeric: "tabular-nums" }}>{euro(l.qty * l.priceCents)}</span>
-                  </div>
-                );
-              })}
-              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800 }}>
-                <span>Totaal</span>
-                <span>{total}</span>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
     </div>
   );
 }

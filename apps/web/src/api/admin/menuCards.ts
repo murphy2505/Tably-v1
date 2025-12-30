@@ -42,3 +42,9 @@ export async function updateMenuCard(id: string, input: Partial<{ name: string; 
   const res = await http.put<any>(`/core/menu-cards/${id}`, input);
   return res.data?.data;
 }
+
+export async function listActiveMenus(channel: "POS" | "WEB" | "BOTH" = "POS"): Promise<(MenuCard & { itemsCount: number })[]> {
+  const res = await http.get<{ menuCards: MenuCard[] }>(`/core/menu-cards/active`, { params: { channel } });
+  const cards: MenuCard[] = res.data?.menuCards ?? [];
+  return (cards || []).map((c) => ({ ...c, itemsCount: (c.items || []).length }));
+}

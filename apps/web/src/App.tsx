@@ -5,6 +5,7 @@ import { apiCreateOrder, apiAddOrderLine, apiGetOrder, apiTransitionOrder, apiDe
 import { usePosSession } from "./stores/posSessionStore";
 import LastReceiptTrigger from "./components/LastReceiptTrigger";
 import { fetchActivePosMenu } from "./api/pos";
+import { listActiveMenus, type MenuCard } from "./api/admin/menuCards";
 import type { PosMenuDTO } from "./types/pos";
 import { useKds } from "./stores/kdsStore";
 import { apiGetProductModifierGroups } from "./api/pos/modifiers";
@@ -30,6 +31,9 @@ function formatEuro(cents: number): string {
 }
 
 function categoryLabelFromItem(item: PosMenuDTO["items"][number]): string {
+  // Prefer product category if available; fallback to course name
+  const cat = (item as any)?.product?.category?.name;
+  if (cat && typeof cat === "string" && cat.trim().length) return cat;
   return item.course?.shortLabel ?? item.course?.name ?? "Overig";
 }
 
@@ -43,6 +47,8 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
 
   const [activeCategory, setActiveCategory] = useState<string>("Alles");
+  const [menuCards, setMenuCards] = useState<MenuCard[]>([]);
+  const [selectedMenuCardId, setSelectedMenuCardId] = useState<string | "ALL">("ALL");
   const [search, setSearch] = useState("");
   const [compact, setCompact] = useState(false);
   const [mobileTab, setMobileTab] = useState<"producten" | "bon">("producten");
@@ -68,23 +74,40 @@ export function App() {
       })
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false));
+    // Also load active menu cards for POS to render on the left
+    (async () => {
+      try {
+        const cards = await listActiveMenus("POS");
+        setMenuCards(cards);
+        // Default: select ALL; but if only one, select it explicitly
+        if (cards.length === 1) setSelectedMenuCardId(cards[0].id);
+      } catch (_e) {}
+    })();
     return () => ac.abort();
   }, []);
 
 
   const categories = useMemo(() => {
     const base = new Map<string, number>();
-    const items = menu?.items ?? [];
+    let items = menu?.items ?? [];
+    if (selectedMenuCardId !== "ALL") {
+      items = items.filter((it: any) => (it as any)._cardId === selectedMenuCardId);
+    }
     for (const it of items) {
       const label = categoryLabelFromItem(it);
       base.set(label, (base.get(label) ?? 0) + 1);
     }
     const arr = Array.from(base.entries()).sort((a, b) => a[0].localeCompare(b[0]));
     return [{ label: "Alles", count: items.length }, ...arr.map(([label, count]) => ({ label, count }))];
-  }, [menu]);
+  }, [menu, selectedMenuCardId]);
 
   const filteredItems = useMemo(() => {
     let items = menu?.items ?? [];
+
+    // Filter by selected menukaart if not ALL
+    if (selectedMenuCardId !== "ALL") {
+      items = items.filter((it: any) => (it as any)._cardId === selectedMenuCardId);
+    }
 
     if (activeCategory !== "Alles") {
       items = items.filter((it) => categoryLabelFromItem(it) === activeCategory);
@@ -100,7 +123,15 @@ export function App() {
     }
 
     return items;
-  }, [menu, activeCategory, search]);
+  }, [menu, activeCategory, search, selectedMenuCardId]);
+
+  const cardsForUi = useMemo(() => {
+    const items = menu?.items ?? [];
+    return menuCards.map((c) => {
+      const count = items.filter((it: any) => (it as any)._cardId === c.id).length;
+      return { ...c, itemsCount: count } as MenuCard & { itemsCount: number };
+    });
+  }, [menu, menuCards]);
 
   const { activeOrderId, setActiveOrderId, clearActiveOrder } = usePosSession();
   // Unified customer panel overlay replaces legacy modal
@@ -495,8 +526,35 @@ export function App() {
         </div>
 
         <div className={`pos-body ${mobileTab === "bon" ? "show-bon" : "show-producten"}`}>
-          {/* Left column: categories */}
+          {/* Left column: active menukaarten + categories */}
           <aside className="pos-left">
+            {cardsForUi.length === 0 && (
+              <div className="category-list" style={{ padding: "8px 12px", color: "#6b7280" }}>
+                Geen actieve menukaarten voor POS. Activeer in Assortiment.
+              </div>
+            )}
+            {cardsForUi.length > 0 && (
+              <div className="category-list" style={{ paddingBottom: 8, borderBottom: "1px solid #e5e7eb" }}>
+                <div style={{ fontWeight: 800, color: "#6b7280", padding: "6px 12px" }}>Menukaarten</div>
+                <button
+                  className={`cat-btn ${selectedMenuCardId === "ALL" ? "active" : ""}`}
+                  onClick={() => setSelectedMenuCardId("ALL")}
+                >
+                  <span className="cat-label">Alle</span>
+                  <span className="cat-count">{cardsForUi.reduce((s, c) => s + (c.itemsCount || 0), 0)}</span>
+                </button>
+                {cardsForUi.map((m) => (
+                  <button
+                    key={m.id}
+                    className={`cat-btn ${selectedMenuCardId === m.id ? "active" : ""}`}
+                    onClick={() => setSelectedMenuCardId(m.id)}
+                  >
+                    <span className="cat-label">{m.name}</span>
+                    <span className="cat-count">{m.itemsCount || 0}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="category-list">
               {categories.map((c) => (
                 <button
