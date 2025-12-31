@@ -6,6 +6,7 @@ export type CategoryDTO = {
   sortOrder?: number | null;
   isActive: boolean;
   defaultVatRateId?: string | null;
+  tileColor?: string | null;
 };
 
 // tenantHeaders() removed — tenant is injected by http.ts interceptor
@@ -17,12 +18,12 @@ export async function apiListCategories(): Promise<CategoryDTO[]> {
   return res.data.data;
 }
 
-export async function apiCreateCategory(payload: { name: string; sortOrder?: number; isActive?: boolean; defaultVatRateId?: string | null }): Promise<CategoryDTO> {
+export async function apiCreateCategory(payload: { name: string; sortOrder?: number; isActive?: boolean; defaultVatRateId?: string | null; tileColor?: string | null }): Promise<CategoryDTO> {
   const res = await http.post<{ data: CategoryDTO }>(base, payload);
   return res.data.data;
 }
 
-export async function apiUpdateCategory(id: string, payload: Partial<{ name: string; sortOrder: number; isActive: boolean; defaultVatRateId?: string | null }>): Promise<CategoryDTO> {
+export async function apiUpdateCategory(id: string, payload: Partial<{ name: string; sortOrder: number; isActive: boolean; defaultVatRateId?: string | null; tileColor?: string | null }>): Promise<CategoryDTO> {
   const res = await http.put<{ data: CategoryDTO }>(`${base}/${id}`, payload);
   return res.data.data;
 }

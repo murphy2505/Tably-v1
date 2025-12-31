@@ -181,6 +181,8 @@ model Category {
   name      String
   sortOrder Int     @default(0)
   isActive  Boolean @default(true)
+  // Optional pastel tile color for POS product tiles (hex)
+  tileColor String?
 
   tenant   Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   products Product[]
@@ -203,6 +205,8 @@ model Product {
   // overrides (optional)
   revenueGroupId String?
   vatRateId      String?
+  // Optional pastel tile color for POS product tile (hex)
+  tileColor      String?
 
   name           String
   description    String?

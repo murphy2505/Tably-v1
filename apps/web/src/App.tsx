@@ -46,7 +46,8 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [activeCategory, setActiveCategory] = useState<string>("Alles");
+  const ALL_CATEGORIES_LABEL = "Alle categorieën";
+  const [activeCategory, setActiveCategory] = useState<string>(ALL_CATEGORIES_LABEL);
   const [menuCards, setMenuCards] = useState<MenuCard[]>([]);
   const [selectedMenuCardId, setSelectedMenuCardId] = useState<string | "ALL">("ALL");
   const [search, setSearch] = useState("");
@@ -88,17 +89,20 @@ export function App() {
 
 
   const categories = useMemo(() => {
-    const base = new Map<string, number>();
+    const counts = new Map<string, number>();
+    const colors = new Map<string, string | null>();
     let items = menu?.items ?? [];
     if (selectedMenuCardId !== "ALL") {
       items = items.filter((it: any) => (it as any)._cardId === selectedMenuCardId);
     }
     for (const it of items) {
       const label = categoryLabelFromItem(it);
-      base.set(label, (base.get(label) ?? 0) + 1);
+      counts.set(label, (counts.get(label) ?? 0) + 1);
+      const cColor = (it as any)?.product?.category?.tileColor || null;
+      if (!colors.has(label) && cColor) colors.set(label, cColor);
     }
-    const arr = Array.from(base.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-    return [{ label: "Alles", count: items.length }, ...arr.map(([label, count]) => ({ label, count }))];
+    const arr = Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+    return [{ label: ALL_CATEGORIES_LABEL, count: items.length, color: null as string | null }, ...arr.map(([label, count]) => ({ label, count, color: colors.get(label) || null }))];
   }, [menu, selectedMenuCardId]);
 
   const filteredItems = useMemo(() => {
@@ -109,7 +113,7 @@ export function App() {
       items = items.filter((it: any) => (it as any)._cardId === selectedMenuCardId);
     }
 
-    if (activeCategory !== "Alles") {
+    if (activeCategory !== ALL_CATEGORIES_LABEL) {
       items = items.filter((it) => categoryLabelFromItem(it) === activeCategory);
     }
 
@@ -540,7 +544,7 @@ export function App() {
                   className={`cat-btn ${selectedMenuCardId === "ALL" ? "active" : ""}`}
                   onClick={() => setSelectedMenuCardId("ALL")}
                 >
-                  <span className="cat-label">Alle</span>
+                  <span className="cat-label">Alle kaarten</span>
                   <span className="cat-count">{cardsForUi.reduce((s, c) => s + (c.itemsCount || 0), 0)}</span>
                 </button>
                 {cardsForUi.map((m) => (
@@ -561,6 +565,10 @@ export function App() {
                   key={c.label}
                   className={`cat-btn ${activeCategory === c.label ? "active" : ""}`}
                   onClick={() => setActiveCategory(c.label)}
+                  style={{
+                    background: c.color || undefined,
+                    borderColor: c.color || undefined,
+                  }}
                 >
                   <span className="cat-label">{c.label}</span>
                   <span className="cat-count">{c.count}</span>
@@ -578,7 +586,10 @@ export function App() {
             <div className="product-grid">
               {filteredItems.map((item) => {
                 const title = item.variant ? item.variant.name : item.product.name;
-                const tileColor = (item as any)?.variant?.tileColor || (item as any)?.product?.tileColor || null;
+                const tileColor = (item as any)?.variant?.tileColor
+                  || (item as any)?.product?.tileColor
+                  || (item as any)?.product?.category?.tileColor
+                  || null;
                 let timer: number | null = null;
                 const tileStyle: React.CSSProperties = tileColor ? { background: tileColor, borderColor: tileColor } : {};
 

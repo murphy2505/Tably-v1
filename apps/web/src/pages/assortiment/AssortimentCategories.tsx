@@ -14,6 +14,7 @@ export default function AssortimentCategories() {
   const [formSort, setFormSort] = useState<number>(0);
   const [formActive, setFormActive] = useState<boolean>(true);
   const [formDefaultVatRateId, setFormDefaultVatRateId] = useState<string>("");
+  const [formTileColor, setFormTileColor] = useState<string>("");
   const [actionError, setActionError] = useState<string | null>(null);
   const [vatRates, setVatRates] = useState<VatRateDTO[]>([]);
 
@@ -63,6 +64,7 @@ export default function AssortimentCategories() {
     setFormSort(0);
     setFormActive(true);
     setFormDefaultVatRateId("");
+    setFormTileColor("");
     setActionError(null);
     setModalOpen(true);
   }
@@ -73,6 +75,7 @@ export default function AssortimentCategories() {
     setFormSort(cat.sortOrder ?? 0);
     setFormActive(cat.isActive);
     setFormDefaultVatRateId(cat.defaultVatRateId ?? "");
+    setFormTileColor(cat.tileColor ?? "");
     setActionError(null);
     setModalOpen(true);
   }
@@ -80,7 +83,7 @@ export default function AssortimentCategories() {
   async function submitForm() {
     try {
       setActionError(null);
-      const payload = { name: formName, sortOrder: formSort, isActive: formActive, defaultVatRateId: formDefaultVatRateId || null };
+      const payload = { name: formName, sortOrder: formSort, isActive: formActive, defaultVatRateId: formDefaultVatRateId || null, tileColor: formTileColor || null };
       if (editId) {
         await apiUpdateCategory(editId, payload);
       } else {
@@ -233,6 +236,40 @@ export default function AssortimentCategories() {
                     ))}
                   </select>
                 </label>
+                <div className="rg-field">
+                  <span>POS tegelkleur</span>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(8, 1fr)", gap: 8 }}>
+                    {[
+                      "#FDE68A", // amber-200
+                      "#A7F3D0", // emerald-200
+                      "#BFDBFE", // blue-200
+                      "#FBCFE8", // pink-200
+                      "#FCD5CE", // soft coral
+                      "#E9D5FF", // purple-200
+                      "#FFE4E6", // rose-100
+                      "#D1FAE5", // green-100
+                    ].map((hex) => (
+                      <button
+                        key={hex}
+                        type="button"
+                        onClick={() => setFormTileColor(hex === formTileColor ? "" : hex)}
+                        aria-label={`Kies kleur ${hex}`}
+                        style={{
+                          height: 28,
+                          borderRadius: 6,
+                          border: hex === formTileColor ? "2px solid #111827" : "1px solid #e5e7eb",
+                          background: hex,
+                        }}
+                      />
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setFormTileColor("")}
+                      className="btn"
+                      style={{ gridColumn: "span 2" }}
+                    >Geen kleur</button>
+                  </div>
+                </div>
                 <label className="rg-checkbox">
                   <input type="checkbox" checked={formActive} onChange={(e) => setFormActive(e.target.checked)} />
                   <span>Actief</span>

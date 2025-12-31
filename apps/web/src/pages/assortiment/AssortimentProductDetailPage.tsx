@@ -15,6 +15,7 @@ type ProductState = {
   category?: string;
   productGroupId?: string;
   vatRate?: string;
+  tileColor?: string | null;
   kdsStation?: string;
   tags?: string[];
   useVariants?: boolean;
@@ -55,6 +56,7 @@ export default function AssortimentProductDetailPage() {
     category: "",
     productGroupId: "",
     vatRate: "",
+    tileColor: null,
     kdsStation: "",
     tags: [],
     useVariants: false,
@@ -100,6 +102,7 @@ export default function AssortimentProductDetailPage() {
               category: p.category?.id || "",
               productGroupId: p.productGroup?.id || "",
               vatRate: p.vatRate?.id || "",
+              tileColor: p.tileColor || null,
               singlePriceCents: p.basePriceCents || 0,
               flags: { ...s.flags, active: p.isActive },
             }));
@@ -150,6 +153,7 @@ export default function AssortimentProductDetailPage() {
         categoryId: creating ? categoryId : (categoryId || null),
         productGroupId: creating ? productGroupId : (productGroupId || null),
         vatRateId,
+        tileColor: state.tileColor || null,
       };
       if (creating) {
         await apiCreateProduct(payload);
@@ -291,6 +295,35 @@ export default function AssortimentProductDetailPage() {
                   ))}
                 </select>
               </label>
+              <div className="settings-input" style={{ gridColumn: "1 / -1" }}>
+                <span>POS tegelkleur (product)</span>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(8, 28px)", gap: 8 }}>
+                  {[
+                    "#FDE68A",
+                    "#A7F3D0",
+                    "#BFDBFE",
+                    "#FBCFE8",
+                    "#FCD5CE",
+                    "#E9D5FF",
+                    "#FFE4E6",
+                    "#D1FAE5",
+                  ].map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => setState(s => ({ ...s, tileColor: (s.tileColor === hex) ? null : hex }))}
+                      aria-label={`Kies kleur ${hex}`}
+                      style={{
+                        height: 28,
+                        borderRadius: 6,
+                        border: state.tileColor === hex ? "2px solid #111827" : "1px solid #e5e7eb",
+                        background: hex,
+                      }}
+                    />
+                  ))}
+                  <button type="button" className="btn" onClick={() => setState(s => ({ ...s, tileColor: null }))} style={{ marginLeft: 8 }}>Geen kleur</button>
+                </div>
+              </div>
               <label className="settings-input"><span>BTW-tarief</span>
                 <select value={state.vatRate || ""} onChange={e => setState(s => ({ ...s, vatRate: e.target.value }))}>
                   <option value="">— standaard —</option>

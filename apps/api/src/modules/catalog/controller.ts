@@ -334,6 +334,7 @@ export async function listCategories(req: Request, res: Response) {
         name: true,
         sortOrder: true,
         isActive: true,
+        tileColor: true,
         defaultVatRateId: true,
         defaultVatRate: { select: { id: true, name: true, rate: true } }, // rate vs rateBps checken
       },
@@ -359,6 +360,7 @@ export async function createCategory(req: Request, res: Response) {
       data: {
         tenantId,
         name: req.body.name,
+        tileColor: (typeof req.body.tileColor === "string" && req.body.tileColor.trim().length) ? req.body.tileColor : null,
         defaultVatRateId: req.body.defaultVatRateId ?? null,
         sortOrder: req.body.sortOrder ?? 0,
         isActive: req.body.isActive ?? true,
@@ -385,6 +387,9 @@ export async function updateCategory(req: Request, res: Response) {
       where: { id },
       data: {
         name: req.body.name ?? existing.name,
+        tileColor: (req.body.tileColor !== undefined)
+          ? ((typeof req.body.tileColor === "string" && req.body.tileColor.trim().length) ? req.body.tileColor : null)
+          : existing.tileColor,
         defaultVatRateId: req.body.defaultVatRateId ?? existing.defaultVatRateId,
         sortOrder: req.body.sortOrder ?? existing.sortOrder,
         isActive: req.body.isActive ?? existing.isActive,
@@ -516,6 +521,7 @@ export async function createProduct(req: Request, res: Response) {
         description: req.body.description ?? null,
         basePriceCents: req.body.basePriceCents,
         vatRateId,
+        tileColor: (typeof req.body.tileColor === "string" && req.body.tileColor.trim().length) ? req.body.tileColor : null,
         imageUrl: req.body.imageUrl ?? null,
         allergenTags: req.body.allergenTags ?? null,
         isActive: req.body.isActive ?? true,
@@ -561,6 +567,9 @@ export async function updateProduct(req: Request, res: Response) {
         description: req.body.description ?? existing.description,
         basePriceCents: req.body.basePriceCents ?? existing.basePriceCents,
         vatRateId: req.body.vatRateId ?? existing.vatRateId,
+        tileColor: (req.body.tileColor !== undefined)
+          ? ((typeof req.body.tileColor === "string" && req.body.tileColor.trim().length) ? req.body.tileColor : null)
+          : existing.tileColor,
         imageUrl: req.body.imageUrl ?? existing.imageUrl,
         allergenTags: req.body.allergenTags ?? existing.allergenTags,
         isActive: req.body.isActive ?? existing.isActive,

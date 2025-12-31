@@ -9,6 +9,7 @@ export type Product = {
   category?: { id: string; name: string } | null;
   vatRateId?: string | null;
   vatRate?: { id: string; name: string; rate: number } | null;
+  tileColor?: string | null;
 };
 
 // tenantHeaders() removed — tenant is injected by http.ts interceptor
@@ -33,6 +34,7 @@ export async function apiCreateProduct(payload: {
   categoryId?: string | null;
   productGroupId?: string | null;
   vatRateId?: string | null;
+  tileColor?: string | null;
 }): Promise<Product> {
   const res = await http.post<any>(base, payload);
   return res.data?.data ?? res.data?.product;
@@ -47,6 +49,7 @@ export async function apiUpdateProduct(
     categoryId: string | null;
     productGroupId: string | null;
     vatRateId?: string | null;
+    tileColor?: string | null;
   }>
 ): Promise<Product> {
   const res = await http.put<any>(`${base}/${id}`, payload);

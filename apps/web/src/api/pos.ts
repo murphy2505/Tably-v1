@@ -21,6 +21,8 @@ export async function fetchActivePosMenu(_signal?: AbortSignal): Promise<ActiveP
       product: it.product,
       variant: it.variant,
       course: null,
+      _cardId: it._cardId,
+      _cardSort: it._cardSort,
       modifierGroups: it.modifierGroups ?? [],
     }));
   const dto: PosMenuDTO = {

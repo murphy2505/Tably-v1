@@ -5,6 +5,8 @@ export type PosProductDTO = {
   imageUrl: string | null;
   vatRateBps: number;
   allergenTags: any | null;
+  tileColor?: string | null;
+  category?: { id: string; name: string; tileColor?: string | null } | null;
 };
 
 export type PosVariantDTO = {
@@ -25,6 +27,9 @@ export type PosMenuItemDTO = {
   product: PosProductDTO;
   variant: PosVariantDTO;
   course: PosCourseDTO;
+  // POS-only helpers to filter by active menukaart
+  _cardId?: string;
+  _cardSort?: number;
   modifierGroups?: Array<{
     id: string;
     name: string;
