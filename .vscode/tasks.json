@@ -5,6 +5,11 @@
 			"label": "API smoke test detach",
 			"type": "shell",
 			"command": "curl -s -X PATCH \"http://localhost:4002/api/pos/orders/TEST_ID\" -H \"Content-Type: application/json\" -H \"x-tenant-id: cafetaria-centrum\" -d '{\"tableId\":null, \"note\":null}' | jq ."
+		},
+		{
+			"label": "Create KDS demo orders",
+			"type": "shell",
+			"command": "npx ts-node apps/api/scripts/create-kds-demo.ts"
 		}
 	]
 }

@@ -18,9 +18,13 @@ import { prisma } from "./lib/prisma";
 import { ensureTenant } from "./ensureTenant";
 import hardwareRouter from "./modules/hardware/routes";
 import sumupRouter from "./modules/payments/sumupRoutes";
+import coreRouter from "./routes/core";
+import apiRouter from "./routes/api";
 import { loyaltyCustomersRouter } from "./modules/loyalty/routes";
 import { posRouter } from "./modules/pos/routes";
 import { floorplanRouter } from "./modules/floorplan/routes";
+import { planningRouter } from "./modules/planning/routes";
+import { openingHoursRouter } from "./modules/openingHours/routes";
 
 export function createServer() {
   const app = express();
@@ -125,6 +129,8 @@ export function createServer() {
 
   app.use("/core/catalog", catalogRouter);
   app.use("/core/menu", menuRouter);
+  app.use("/", planningRouter);
+  app.use("/", openingHoursRouter);
   app.use("/", floorplanRouter);
   app.use("/", modifiersRouter);
   app.use("/", menuCardsRouter);
@@ -135,23 +141,35 @@ export function createServer() {
   app.use("/api", settingsRouter);
   app.use("/api/hardware", hardwareRouter);
   app.use("/api/print", printRouter);
+  app.use("/api", apiRouter);
   app.use("/api/payments/sumup", sumupRouter);
   app.use("/api/loyalty", loyaltyCustomersRouter);
   app.use("/api", posRouter);
   // Add core routers under /api to support axios baseURL '/api'
   app.use("/api/core/catalog", catalogRouter);
   app.use("/api/core/menu", menuRouter);
+  app.use("/api", planningRouter);
+  app.use("/api", openingHoursRouter);
   app.use("/api", floorplanRouter);
   app.use("/api", modifiersRouter);
   app.use("/api", menuCardsRouter);
   app.use("/api", webshopRouter);
   app.use("/api", ordersRouter);
   app.use("/", posRouter);
+  // Canonical core mount; terminal routes live under this base
+  app.use("/core", coreRouter);
 
   // Backwards compatibility mounts (temporary)
   app.use("/hardware", hardwareRouter);
   app.use("/print", printRouter);
   app.use("/payments/sumup", sumupRouter);
+  // Dev-only: concise log at startup (debug endpoint is served by apiRouter)
+  if (process.env.NODE_ENV !== "production") {
+    const aliasEnabled = process.env.ENABLE_SUMUP_ALIAS === "true";
+    console.log(`[routes] Mounted core router at /core`);
+    console.log(`[routes] SumUp Terminal canonical base: /core/payments/sumup/terminal`);
+    console.log(`[routes] SumUp Terminal alias enabled: ${aliasEnabled}`);
+  }
 
   app.use(errorMiddleware);
 

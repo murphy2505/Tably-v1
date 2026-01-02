@@ -293,3 +293,49 @@ export async function addMenuCardItem(req: Request, res: Response) {
     return res.status(500).json({ error: { message: "INTERNAL_ERROR" } });
   }
 }
+
+export async function reorderMenuCardItems(req: Request, res: Response) {
+  try {
+    const tenantId = getTenantIdFromRequest(req);
+    const menuCardId = req.params.id;
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+
+    if (items.length === 0) return validationError(res, [{ path: ["items"], message: "Required: [{id, sortOrder}]" }]);
+
+    const card = await prisma.menuCard.findFirst({ where: { id: menuCardId, tenantId } });
+    if (!card) return notFound(res);
+
+    // Validate all items belong to this menu card and tenant
+    const ids = items.map((it: any) => String(it.id));
+    const existing = await prisma.menuCardItem.findMany({ where: { id: { in: ids }, tenantId, menuCardId } });
+    if (existing.length !== items.length) {
+      return validationError(res, [{ path: ["items"], message: "One or more items do not belong to this menu" }]);
+    }
+
+    // Apply updates sequentially to preserve order
+    for (const it of items) {
+      const so = Number(it.sortOrder ?? 0);
+      if (!Number.isInteger(so) || so < 0) continue;
+      await prisma.menuCardItem.update({ where: { id: String(it.id) }, data: { sortOrder: so } });
+    }
+
+    const refreshed = await prisma.menuCard.findFirst({
+      where: { id: menuCardId, tenantId },
+      include: {
+        schedules: true,
+        items: {
+          include: {
+            product: { include: { category: true } },
+            variant: true,
+          },
+          orderBy: { sortOrder: "asc" },
+        },
+      },
+    });
+
+    return res.json({ data: refreshed });
+  } catch (err) {
+    console.error("reorderMenuCardItems error", err);
+    return res.status(500).json({ error: { message: "INTERNAL_ERROR" } });
+  }
+}

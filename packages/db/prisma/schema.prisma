@@ -109,6 +109,12 @@ model Tenant {
   tables    Table[]
   groups    Group[]
   floorplan Floorplan?
+  // Planning
+  planningBlocks PlanningBlock[]
+  // Opening Hours
+  openingHours         OpeningHours?
+  openingHoursRules    OpeningHoursRule[]
+  openingHoursExceptions OpeningHoursException[]
 }
 
 model RevenueGroup {
@@ -499,6 +505,7 @@ model Order {
   @@index([tenantId, customerId])
   @@index([tenantId, tableId])
   @@index([tenantId, groupId])
+  @@index([tenantId, pickupAt])
   @@index([updatedAt])
 }
 
@@ -612,10 +619,97 @@ model TenantSettings {
   receiptPrefix   String?
   // POS: auto-print receipt after payment
   autoPrintReceiptAfterPayment Boolean @default(true)
+  // Payments provider settings (e.g., SumUp)
+  payments        Json?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @default(now()) @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// =========================
+// Payments — SumUp connection and readers (tenant-scoped)
+// =========================
+
+model SumUpConnection {
+  id            String   @id @default(cuid())
+  tenantId      String   @unique
+  accessToken   String
+  refreshToken  String?
+  tokenExpiresAt DateTime?
+  merchantCode  String?
+  merchantId    String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model SumUpReader {
+  id         String   @id @default(cuid())
+  tenantId   String
+  label      String
+  readerId   String
+  status     String?
+  lastSeenAt DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, readerId])
+  @@index([tenantId, label])
+}
+
+enum PaymentProvider {
+  SUMUP
+}
+
+enum PaymentChannel {
+  POS
+  WEBSHOP
+}
+
+enum PaymentMethod {
+  HOSTED
+  SOLO
+}
+
+enum PaymentAttemptStatus {
+  PENDING
+  REQUIRES_ACTION
+  PROCESSING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+model PaymentAttempt {
+  id            String               @id @default(cuid())
+  tenantId      String
+  orderId       String
+  provider      PaymentProvider
+  channel       PaymentChannel
+  method        PaymentMethod
+  amountCents   Int
+  currency      String               @default("EUR")
+  status        PaymentAttemptStatus @default(PENDING)
+  idempotencyKey String?
+  sumupCheckoutId   String?
+  sumupCheckoutRef  String?
+  sumupHostedUrl    String?
+  sumupReaderId     String?
+  sumupClientTxnId  String?
+  raw           Json?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @default(now()) @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, orderId])
+  @@index([tenantId, sumupCheckoutId])
+  @@index([tenantId, sumupClientTxnId])
+  @@unique([tenantId, idempotencyKey])
 }
 
 // =========================
@@ -762,4 +856,78 @@ model Floorplan {
   updatedAt  DateTime @default(now()) @updatedAt
 
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+// =========================
+// Planning (tenant-scoped)
+// =========================
+
+enum PlanningBlockKind {
+  CLOSED
+  NO_PICKUP
+  NO_WEBSHOP
+  CAPACITY_LIMIT
+}
+
+model PlanningBlock {
+  id        String             @id @default(cuid())
+  tenantId  String
+  // Date range for the block; use full DateTime to support overnight ranges
+  startAt   DateTime
+  endAt     DateTime
+  kind      PlanningBlockKind
+  capacityLimit Int?
+  note      String?
+  createdAt DateTime           @default(now())
+  updatedAt DateTime           @default(now()) @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, startAt])
+  @@index([tenantId, endAt])
+}
+
+// =========================
+// Opening Hours (tenant-scoped)
+// =========================
+
+model OpeningHours {
+  id          String   @id @default(cuid())
+  tenantId    String   @unique
+  slotMinutes Int      @default(10)
+  prepMinutes Int      @default(10)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model OpeningHoursRule {
+  id         String   @id @default(cuid())
+  tenantId   String
+  dayOfWeek  Int      // 0=Mon .. 6=Sun
+  isClosed   Boolean  @default(false)
+  windows    Json     // [{ start:"HH:mm", end:"HH:mm", breaks?:[{start,end}]}]
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, dayOfWeek])
+}
+
+model OpeningHoursException {
+  id         String   @id @default(cuid())
+  tenantId   String
+  startDate  DateTime // date-only (00:00)
+  endDate    DateTime // date-only (23:59)
+  isClosed   Boolean  @default(true)
+  windows    Json?
+  note       String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, startDate])
+  @@index([tenantId, endDate])
 }

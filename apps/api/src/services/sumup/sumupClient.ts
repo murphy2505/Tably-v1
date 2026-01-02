@@ -7,6 +7,7 @@ export type SumupCheckout = {
   currency: string;
   reference?: string;
   description?: string;
+  url?: string;
 };
 
 function resolveAuthToken(): { token: string; source: "ACCESS_TOKEN" | "API_KEY" } {
@@ -17,16 +18,16 @@ function resolveAuthToken(): { token: string; source: "ACCESS_TOKEN" | "API_KEY"
   throw new Error("SUMUP_API_KEY_REQUIRED");
 }
 
-function authHeader(): Record<string, string> {
-  const { token } = resolveAuthToken();
+function authHeader(tokenOverride?: string): Record<string, string> {
+  const token = tokenOverride || resolveAuthToken().token;
   return { Authorization: `Bearer ${token}` };
 }
 
-async function http<T>(path: string, init: any): Promise<T> {
+async function http<T>(path: string, init: any, tokenOverride?: string): Promise<T> {
   const base = "https://api.sumup.com";
   const res = await fetch(base + path, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init.headers as any), ...authHeader() },
+    headers: { "Content-Type": "application/json", ...(init.headers as any), ...authHeader(tokenOverride) },
   } as any);
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -35,7 +36,7 @@ async function http<T>(path: string, init: any): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function createCheckout(input: { amountCents: number; currency?: string; reference: string; description?: string }): Promise<SumupCheckout> {
+export async function createCheckout(input: { amountCents: number; currency?: string; reference: string; description?: string }, tokenOverride?: string): Promise<SumupCheckout> {
   const currency = input.currency || "EUR";
   const amount = (input.amountCents / 100);
   const body = {
@@ -44,7 +45,7 @@ export async function createCheckout(input: { amountCents: number; currency?: st
     checkout_reference: input.reference,
     checkout_description: input.description || input.reference,
   } as any;
-  const data = await http<any>(`/v0.1/checkouts`, { method: "POST", body: JSON.stringify(body) });
+  const data = await http<any>(`/v0.1/checkouts`, { method: "POST", body: JSON.stringify(body) }, tokenOverride);
   return {
     id: data?.id || data?.checkout_id || data?.uuid || "",
     status: (data?.status || "PENDING").toUpperCase(),
@@ -52,11 +53,12 @@ export async function createCheckout(input: { amountCents: number; currency?: st
     currency: String(data?.currency ?? currency),
     reference: String(data?.checkout_reference ?? input.reference),
     description: String(data?.checkout_description ?? input.description ?? input.reference),
+    url: String(data?.checkout_url || data?.url || ""),
   };
 }
 
-export async function getCheckout(checkoutId: string): Promise<SumupCheckout> {
-  const data = await http<any>(`/v0.1/checkouts/${encodeURIComponent(checkoutId)}`, { method: "GET" });
+export async function getCheckout(checkoutId: string, tokenOverride?: string): Promise<SumupCheckout> {
+  const data = await http<any>(`/v0.1/checkouts/${encodeURIComponent(checkoutId)}`, { method: "GET" }, tokenOverride);
   return {
     id: data?.id || data?.checkout_id || checkoutId,
     status: (data?.status || "PENDING").toUpperCase(),

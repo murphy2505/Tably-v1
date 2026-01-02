@@ -13,3 +13,4 @@ menuCardsRouter.put("/core/menu-cards/:id", asyncHandler(ctrl.updateMenuCard));
 menuCardsRouter.post("/core/menu-cards/:id/schedules", asyncHandler(ctrl.addSchedule));
 menuCardsRouter.delete("/core/menu-cards/:id/schedules/:scheduleId", asyncHandler(ctrl.deleteSchedule));
 menuCardsRouter.post("/core/menu-cards/:id/items", asyncHandler(ctrl.addMenuCardItem));
+menuCardsRouter.put("/core/menu-cards/:id/items/reorder", asyncHandler(ctrl.reorderMenuCardItems));

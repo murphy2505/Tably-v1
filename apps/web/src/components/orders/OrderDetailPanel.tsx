@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { apiGetOrder, apiTransitionOrder, type OrderDTO, type OrderStatus } from "../../api/pos/orders";
+import { apiGetOrder, apiTransitionOrder, apiUpdateOrder, apiAcceptWebOrder, type OrderDTO, type OrderStatus } from "../../api/pos/orders";
+import { apiGetAvailability } from "../../api/planning";
 import { usePosSession } from "../../stores/posSessionStore";
 
 type Props = {
@@ -26,6 +27,10 @@ export default function OrderDetailPanel({ orderId, onClose, onChanged }: Props)
   const [order, setOrder] = useState<OrderDTO | null>(null);
   const [acting, setActing] = useState<OrderStatus | null>(null);
   const { activeOrderId, clearActiveOrder } = usePosSession();
+  const [editPickupOpen, setEditPickupOpen] = useState(false);
+  const [dateSel, setDateSel] = useState<string>("VANDAAG");
+  const [timeSel, setTimeSel] = useState<string>("");
+  const [availability, setAvailability] = useState<Array<{ time: string; disabled: boolean; reasons: string[]; count: number }>>([]);
 
   useEffect(() => {
     let active = true;
@@ -73,6 +78,86 @@ export default function OrderDetailPanel({ orderId, onClose, onChanged }: Props)
     }
   }
 
+  const dateOptions = useMemo(() => {
+    const base = new Date();
+    const today = new Date(base.getFullYear(), base.getMonth(), base.getDate());
+    const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
+    const dayAfter = new Date(today.getTime() + 2 * 24 * 60 * 60 * 1000);
+    return [
+      { key: "VANDAAG", label: "Vandaag", date: today },
+      { key: "MORGEN", label: "Morgen", date: tomorrow },
+      { key: "OVERMORGEN", label: "Overmorgen", date: dayAfter },
+    ];
+  }, []);
+
+  const timeOptions = useMemo(() => {
+    const arr: string[] = [];
+    for (let h = 8; h <= 22; h++) {
+      for (let m = 0; m < 60; m += 5) {
+        const hh = String(h).padStart(2, "0");
+        const mm = String(m).padStart(2, "0");
+        arr.push(`${hh}:${mm}`);
+      }
+    }
+    return arr;
+  }, []);
+
+  useEffect(() => {
+    if (!editPickupOpen || !order) return;
+    const opt = dateOptions.find(d => d.key === dateSel);
+    if (!opt) return;
+    const d = opt.date;
+    const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const src = (order?.source || "").toString().toUpperCase();
+    const kind = src === "WEB" || src === "WEBSHOP" ? "WEBSHOP" : "AFHAAL";
+    let alive = true;
+    (async () => {
+      try {
+        const res = await apiGetAvailability(dateStr, kind as any);
+        if (!alive) return;
+        setAvailability(res?.slots || []);
+      } catch {
+        setAvailability([]);
+      }
+    })();
+    return () => { alive = false; };
+  }, [editPickupOpen, dateSel, order?.id]);
+
+  const disabledTimes = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of availability) {
+      if (s.disabled) set.add(s.time);
+    }
+    return set;
+  }, [availability]);
+
+  function formatPickup(iso?: string | null) {
+    if (!iso) return "—";
+    try { const d = new Date(iso); return d.toLocaleString("nl-NL", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }); } catch { return iso || "—"; }
+  }
+
+  async function savePickupSelection(acceptAfterSave?: boolean) {
+    if (!order) return;
+    const dateObj = dateOptions.find((d) => d.key === dateSel)?.date;
+    if (!dateObj || !timeSel) return;
+    if (disabledTimes.has(timeSel)) return;
+    const [hh, mm] = timeSel.split(":");
+    const scheduled = new Date(dateObj);
+    scheduled.setHours(Number(hh), Number(mm), 0, 0);
+    const iso = scheduled.toISOString();
+    try {
+      const updated = await apiUpdateOrder(order.id, { pickupAt: iso } as any);
+      setOrder(updated);
+      setEditPickupOpen(false);
+      onChanged?.();
+      if (acceptAfterSave) {
+        const accepted = await apiAcceptWebOrder(order.id, { pickupAt: iso });
+        setOrder(accepted);
+        onChanged?.();
+      }
+    } catch {}
+  }
+
   if (!orderId) {
     return (
       <div style={{ borderLeft: "1px solid #e5e7eb", padding: 12 }}>
@@ -103,6 +188,11 @@ export default function OrderDetailPanel({ orderId, onClose, onChanged }: Props)
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span className={`order-pill ${order.status.toLowerCase()}`}>{statusLabel(order.status)}</span>
             {order.status === "SENT" && <span className="order-pill">Naar keuken verzonden</span>}
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <span style={{ color: "#6b7280" }}>Afhaaltijd:</span>
+            <span style={{ fontWeight: 600 }}>{formatPickup(order.pickupAt)}</span>
+            <button className="btn" onClick={() => setEditPickupOpen(true)}>Wijzig tijd</button>
           </div>
           <div style={{ color: "#6b7280", fontSize: 12, display: "flex", gap: 10, flexWrap: "wrap" }}>
             {order.createdAt && <span>Aangemaakt: {ts(order.createdAt)}</span>}
@@ -141,8 +231,65 @@ export default function OrderDetailPanel({ orderId, onClose, onChanged }: Props)
                 {actionLabel(next)}
               </button>
             ))}
+            {/* Webshop acceptance shortcuts */}
+            {order.status === "OPEN" && ((order.source || "").toString().toUpperCase() === "WEB" || (order.source || "").toString().toUpperCase() === "WEBSHOP") && (
+              <>
+                <button className="btn primary" disabled={!!acting} onClick={async () => {
+                  try {
+                    const accepted = await apiAcceptWebOrder(order.id);
+                    setOrder(accepted);
+                    onChanged?.();
+                  } catch {}
+                }}>Accepteer (webshop)</button>
+                <button className="btn" onClick={() => { setEditPickupOpen(true); }}>Wijzig tijd + accepteer</button>
+              </>
+            )}
           </div>
         </>
+      )}
+
+      {editPickupOpen && (
+        <div className="checkout-modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && setEditPickupOpen(false)}>
+          <div className="checkout-modal" onMouseDown={(e) => e.stopPropagation()} style={{ width: 560 }}>
+            <div className="modal-header">
+              <div className="modal-title">Afhaaltijd wijzigen</div>
+              <button className="modal-close" onClick={() => setEditPickupOpen(false)}>Sluiten</button>
+            </div>
+            <div className="modal-body" style={{ display: "grid", gap: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                <div style={{ display: "grid", gap: 6 }}>
+                  <label>Datum</label>
+                  <select className="orders-search" value={dateSel} onChange={(e) => setDateSel(e.target.value)}>
+                    {dateOptions.map((d) => (<option key={d.key} value={d.key}>{d.label}</option>))}
+                  </select>
+                </div>
+                <div style={{ display: "grid", gap: 6 }}>
+                  <label>Tijd</label>
+                  <select className="orders-search" value={timeSel} onChange={(e) => setTimeSel(e.target.value)}>
+                    <option value="">—</option>
+                    {timeOptions.map((t) => (
+                      <option key={t} value={t} disabled={disabledTimes.has(t)}>
+                        {t}{disabledTimes.has(t) ? " (geblokkeerd)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              {timeSel && disabledTimes.has(timeSel) && (
+                <div className="note" style={{ color: "#b00" }}>
+                  Gekozen tijd is geblokkeerd door planning. Kies een andere tijd.
+                </div>
+              )}
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+                <button className="btn primary" onClick={() => savePickupSelection(false)}>Opslaan</button>
+                {order && ((order.source || "").toString().toUpperCase() === "WEB" || (order.source || "").toString().toUpperCase() === "WEBSHOP") && (
+                  <button className="btn" onClick={() => savePickupSelection(true)}>Opslaan en accepteren</button>
+                )}
+                <button className="btn" onClick={() => setEditPickupOpen(false)}>Annuleren</button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

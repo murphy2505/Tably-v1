@@ -38,6 +38,8 @@ async function main() {
   await prisma.productModifierGroup.deleteMany({ where: { tenantId: DEFAULT_TENANT_ID } });
   await prisma.modifierOption.deleteMany({ where: { tenantId: DEFAULT_TENANT_ID } });
   await prisma.modifierGroup.deleteMany({ where: { tenantId: DEFAULT_TENANT_ID } });
+  await prisma.planningBlock.deleteMany({ where: { tenantId: DEFAULT_TENANT_ID } });
+  await prisma.order.deleteMany({ where: { tenantId: DEFAULT_TENANT_ID } });
 
   // VatRates (seed idempotent via upsert)
   // 0% is used for emballage/statiegeld/doorbelasting.
@@ -365,6 +367,121 @@ async function main() {
       closures: [],
       messageClosed: "Momenteel gesloten",
     },
+  });
+
+  // OpeningHours config and week rules (Booknetic-style)
+  await prisma.openingHours.upsert({
+    where: { tenantId: DEFAULT_TENANT_ID },
+    update: { slotMinutes: 10, prepMinutes: 10 },
+    create: { tenantId: DEFAULT_TENANT_ID, slotMinutes: 10, prepMinutes: 10 },
+  });
+  await prisma.openingHoursRule.deleteMany({ where: { tenantId: DEFAULT_TENANT_ID } });
+  await prisma.openingHoursRule.createMany({
+    data: [
+      { tenantId: DEFAULT_TENANT_ID, dayOfWeek: 0, isClosed: false, windows: [{ start: "11:30", end: "14:00" }, { start: "16:30", end: "20:00" }] as any },
+      { tenantId: DEFAULT_TENANT_ID, dayOfWeek: 1, isClosed: true, windows: [] as any },
+      { tenantId: DEFAULT_TENANT_ID, dayOfWeek: 2, isClosed: false, windows: [{ start: "11:30", end: "20:00" }] as any },
+      { tenantId: DEFAULT_TENANT_ID, dayOfWeek: 3, isClosed: false, windows: [{ start: "11:30", end: "20:00" }] as any },
+      { tenantId: DEFAULT_TENANT_ID, dayOfWeek: 4, isClosed: false, windows: [{ start: "11:30", end: "21:00" }] as any },
+      { tenantId: DEFAULT_TENANT_ID, dayOfWeek: 5, isClosed: false, windows: [{ start: "12:00", end: "21:00" }] as any },
+      { tenantId: DEFAULT_TENANT_ID, dayOfWeek: 6, isClosed: false, windows: [{ start: "12:00", end: "21:00" }] as any },
+    ],
+  });
+  // Exception: closed tomorrow
+  const todayDate = new Date(); const tomorrowDate = new Date(todayDate.getTime() + 24*60*60*1000);
+  const sExc = new Date(tomorrowDate); sExc.setHours(0,0,0,0);
+  const eExc = new Date(tomorrowDate); eExc.setHours(23,59,59,999);
+  await prisma.openingHoursException.create({ data: { tenantId: DEFAULT_TENANT_ID, startDate: sExc, endDate: eExc, isClosed: true, note: "Gesloten (demo)" } });
+
+  // Demo Planning blocks and orders with pickupAt
+  const today = new Date();
+  const isoDate = (d: Date) => d.toISOString();
+  function atTime(date: Date, h: number, m: number): Date {
+    const d = new Date(date);
+    d.setHours(h, m, 0, 0);
+    return d;
+  }
+
+  // Blocks: lunch closed 12:00-12:30 (NO_PICKUP), evening webshop off 19:00-20:00 (NO_WEBSHOP)
+  await prisma.planningBlock.create({
+    data: {
+      tenantId: DEFAULT_TENANT_ID,
+      startAt: atTime(today, 12, 0),
+      endAt: atTime(today, 12, 30),
+      kind: "NO_PICKUP",
+      note: "Pauze Afhaal",
+    },
+  });
+  await prisma.planningBlock.create({
+    data: {
+      tenantId: DEFAULT_TENANT_ID,
+      startAt: atTime(today, 19, 0),
+      endAt: atTime(today, 20, 0),
+      kind: "NO_WEBSHOP",
+      note: "Webshop tijdelijk uit",
+    },
+  });
+
+  await prisma.planningBlock.create({
+    data: {
+      tenantId: DEFAULT_TENANT_ID,
+      startAt: atTime(today, 18, 0),
+      endAt: atTime(today, 20, 0),
+      kind: "CAPACITY_LIMIT",
+      capacityLimit: 6,
+      note: "Avond drukte",
+    },
+  });
+
+  // Demo orders with pickupAt
+  const o1 = await prisma.order.create({
+    data: {
+      tenantId: DEFAULT_TENANT_ID,
+      kind: "TRACKED",
+      status: "OPEN",
+      type: "AFHAAL",
+      source: "POS",
+      label: "AFH-001",
+      pickupAt: atTime(today, 11, 30),
+      subtotalExclVatCents: 500,
+      totalInclVatCents: 590,
+    },
+  });
+  const o2 = await prisma.order.create({
+    data: {
+      tenantId: DEFAULT_TENANT_ID,
+      kind: "TRACKED",
+      status: "OPEN",
+      type: "AFHAAL",
+      source: "WEB",
+      label: "WEB-001",
+      pickupAt: atTime(today, 12, 15),
+      subtotalExclVatCents: 1000,
+      totalInclVatCents: 1180,
+    },
+  });
+  const o3 = await prisma.order.create({
+    data: {
+      tenantId: DEFAULT_TENANT_ID,
+      kind: "TRACKED",
+      status: "OPEN",
+      type: "AFHAAL",
+      source: "WEB",
+      label: "WEB-002",
+      pickupAt: atTime(today, 18, 30),
+      subtotalExclVatCents: 750,
+      totalInclVatCents: 885,
+    },
+  });
+  // Minimal lines for demo
+  await prisma.orderLine.create({
+    data: { tenantId: DEFAULT_TENANT_ID, orderId: o1.id, title: "Friet Middel", qty: 1, priceCents: 325, vatRateBps: 900 },
+  });
+  await prisma.orderLine.create({
+    data: { tenantId: DEFAULT_TENANT_ID, orderId: o2.id, title: "Frikandel", qty: 2, priceCents: 245, vatRateBps: 900 },
+  });
+  await prisma.orderLine.create({
+    data: { tenantId: DEFAULT_TENANT_ID, orderId: o3.id, title: "Cola 33cl", qty: 1, priceCents: 250, vatRateBps: 2100 },
   });
 }
 

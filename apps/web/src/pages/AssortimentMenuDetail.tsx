@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useParams } from "react-router-dom";
-import { getMenu, addMenuItem, type MenuCard, type MenuCardItem } from "../api/admin/menuCards";
+import { getMenu, addMenuItem, reorderMenuItems, type MenuCard, type MenuCardItem } from "../api/admin/menuCards";
 import { apiListProducts, type Product } from "../api/pos/products";
 import { apiListCategories, type CategoryDTO } from "../api/pos/categories";
 import { apiListModifierGroups, apiGetProductModifierGroups, apiSetProductModifierGroups, type ModifierGroupDTO } from "../api/pos/modifiers";
@@ -102,6 +102,35 @@ export default function AssortimentMenuDetail() {
     }
   }
 
+  // Drag & drop state
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+
+  function onDragStart(idx: number) {
+    setDragIndex(idx);
+  }
+  function onDragOver(idx: number, e: any) {
+    e.preventDefault();
+    if (dragIndex == null || dragIndex === idx) return;
+    setItems((prev) => {
+      const next = prev.slice();
+      const [moved] = next.splice(dragIndex, 1);
+      next.splice(idx, 0, moved);
+      setDragIndex(idx);
+      return next;
+    });
+  }
+  async function onSaveOrder() {
+    if (!menuId) return;
+    const payload = items.map((it, i) => ({ id: it.id, sortOrder: i }));
+    try {
+      const refreshed = await reorderMenuItems(menuId, payload);
+      setMenu(refreshed);
+      setItems((refreshed.items || []).slice().sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Kon sortering niet opslaan");
+    }
+  }
+
   return (
     <div className="page">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -120,24 +149,29 @@ export default function AssortimentMenuDetail() {
       )}
 
       {!loading && !error && (
-        <>
-          <div style={{ marginBottom: 16 }}>
-            <strong>Items</strong>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          {/* Left: items list with drag & drop */}
+          <div style={{ padding: 12, border: "1px solid #e5e7eb", borderRadius: 10, maxHeight: "calc(100vh - 180px)", overflow: "auto" }}>
+            <strong>Items (drag & drop)</strong>
             {items.length === 0 && <p style={{ marginTop: 8 }}>Nog geen items.</p>}
             {items.length > 0 && (
               <table style={{ width: "100%", borderCollapse: "collapse", marginTop: 8 }}>
                 <thead>
                   <tr>
-                    <th align="left">Sort</th>
+                    <th align="left">#</th>
                     <th align="left">Product</th>
                     <th align="left">Categorie</th>
                     <th align="right">Prijs</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((it) => (
-                    <tr key={it.id}>
-                      <td>{it.sortOrder ?? 0}</td>
+                  {items.map((it, idx) => (
+                    <tr key={it.id}
+                        draggable
+                        onDragStart={() => onDragStart(idx)}
+                        onDragOver={(e) => onDragOver(idx, e)}
+                        style={{ cursor: "grab" }}>
+                      <td>{idx}</td>
                       <td>{it.product?.name ?? "—"}</td>
                       <td>{it.product?.category?.name ?? "—"}</td>
                       <td align="right">{euro(it.product?.basePriceCents ?? 0)}</td>
@@ -146,9 +180,13 @@ export default function AssortimentMenuDetail() {
                 </tbody>
               </table>
             )}
+            <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
+              <button className="btn" onClick={onSaveOrder}>Sortering opslaan</button>
+            </div>
           </div>
 
-          <div style={{ padding: 12, border: "1px solid #e5e7eb", borderRadius: 10 }}>
+          {/* Right: creation and modifiers */}
+          <div style={{ padding: 12, border: "1px solid #e5e7eb", borderRadius: 10, maxHeight: "calc(100vh - 180px)", overflow: "auto" }}>
             <strong>Item toevoegen</strong>
             <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 10 }}>
               <label>
@@ -167,9 +205,8 @@ export default function AssortimentMenuDetail() {
               <button disabled={adding || !selectedProductId} onClick={handleAddItem}>Toevoegen</button>
             </div>
             <div style={{ marginTop: 6, opacity: 0.7, fontSize: 12 }}>MVP: alleen product + sortorder. Geen modifiers of BTW override.</div>
-          </div>
 
-          <div style={{ padding: 12, border: "1px solid #e5e7eb", borderRadius: 10, marginTop: 12 }}>
+            <div style={{ height: 12 }} />
             <strong>Categorie toevoegen</strong>
             <div style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 10, flexWrap: "wrap" }}>
               <label>
@@ -204,9 +241,8 @@ export default function AssortimentMenuDetail() {
               <button className="btn" disabled={adding || !selectedCategoryId} onClick={handleAddCategory}>Categorie toevoegen</button>
             </div>
             <div style={{ marginTop: 6, opacity: 0.7, fontSize: 12 }}>Voegt alle producten uit de categorie toe, overslaat bestaande items. Optioneel wordt een set modifier groepen op elk product toegepast.</div>
-          </div>
 
-          <div style={{ padding: 12, border: "1px solid #e5e7eb", borderRadius: 10, marginTop: 12 }}>
+            <div style={{ height: 12 }} />
             <strong>Modifiers per product</strong>
             <div style={{ display: "grid", gap: 8, marginTop: 10 }}>
               {items.map((it) => (
@@ -244,7 +280,7 @@ export default function AssortimentMenuDetail() {
             </div>
             <div style={{ marginTop: 6, opacity: 0.7, fontSize: 12 }}>Tip: gebruik "Opslaan op categorie" om dezelfde modifiers op alle producten uit die categorie toe te passen.</div>
           </div>
-        </>
+        </div>
       )}
     </div>
   );

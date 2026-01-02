@@ -90,6 +90,28 @@ loyaltyCustomersRouter.get("/customers", asyncHandler(async (req, res) => {
   return res.json({ customers });
 }));
 
+// Email-only login: find-or-create customer by email
+loyaltyCustomersRouter.post("/customers/login-email", asyncHandler(async (req, res) => {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
+
+  const email = String((req.body?.email as string) || "").trim();
+  const name = String((req.body?.name as string) || "").trim() || null;
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return validationError(res, [{ path: ["email"], message: "EMAIL_INVALID" }]);
+  }
+
+  let customer = await prisma.customer.findFirst({ where: { tenantId, email }, include: { loyalty: true } });
+  if (!customer) {
+    customer = await prisma.customer.create({
+      data: { tenantId, email, name, isActive: true, loyalty: { create: { tenantId } } },
+      include: { loyalty: true },
+    });
+  } else if (customer.isActive === false) {
+    customer = await prisma.customer.update({ where: { id: customer.id }, data: { isActive: true }, include: { loyalty: true } });
+  }
+  return res.json({ ok: true, customer });
+}));
 loyaltyCustomersRouter.get("/customers/:id", asyncHandler(async (req, res) => {
   const tenantId = getTenantIdFromRequest(req);
   if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
@@ -97,4 +119,24 @@ loyaltyCustomersRouter.get("/customers/:id", asyncHandler(async (req, res) => {
   const customer = await prisma.customer.findFirst({ where: { id, tenantId }, include: { loyalty: true } });
   if (!customer) return notFound(res);
   return res.json({ customer });
+}));
+
+// Delete customer: by default soft-delete (isActive=false). Use query `hard=true` to hard delete.
+loyaltyCustomersRouter.delete("/customers/:id", asyncHandler(async (req, res) => {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) return res.status(400).json({ error: { message: "TENANT_REQUIRED" } });
+  const id = String(req.params.id);
+  const hardRaw = String((req.query.hard as string) || "false").toLowerCase();
+  const hard = hardRaw === "true" || hardRaw === "1";
+
+  const existing = await prisma.customer.findFirst({ where: { id, tenantId }, select: { id: true } });
+  if (!existing) return notFound(res);
+
+  if (hard) {
+    await prisma.customer.delete({ where: { id } });
+    return res.json({ ok: true, deleted: { id } });
+  } else {
+    const updated = await prisma.customer.update({ where: { id }, data: { isActive: false } });
+    return res.json({ ok: true, updated: { id: updated.id, isActive: updated.isActive } });
+  }
 }));

@@ -130,6 +130,12 @@ export async function apiUnlinkCustomerFromOrder(orderId: string): Promise<Order
   return res.data.order;
 }
 
+// Accept webshop order (optionally update pickupAt) and send confirmation email
+export async function apiAcceptWebOrder(orderId: string, payload?: { pickupAt?: string | null }): Promise<OrderDTO> {
+  const res = await http.post<{ order: OrderDTO }>(`orders/${orderId}/accept`, payload ?? {});
+  return res.data.order;
+}
+
 // Update order context (e.g., orderType)
 export async function apiUpdateOrder(orderId: string, patch: Partial<{ orderType: string; tableId: string | null; customerId: string | null; note: string | null; pickupAt: string | null; paymentIntent: "DIRECT" | "PAY_LATER"; paymentStatus: "UNPAID" | "PAID" }>): Promise<OrderDTO> {
   const res = await http.put<{ order: OrderDTO }>(`/core/orders/${orderId}`, patch as any);

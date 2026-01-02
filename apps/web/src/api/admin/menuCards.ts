@@ -48,3 +48,8 @@ export async function listActiveMenus(channel: "POS" | "WEB" | "BOTH" = "POS"): 
   const cards: MenuCard[] = res.data?.menuCards ?? [];
   return (cards || []).map((c) => ({ ...c, itemsCount: (c.items || []).length }));
 }
+
+export async function reorderMenuItems(menuId: string, items: Array<{ id: string; sortOrder: number }>): Promise<MenuCard> {
+  const res = await http.put<any>(`/core/menu-cards/${menuId}/items/reorder`, { items });
+  return res.data?.data;
+}

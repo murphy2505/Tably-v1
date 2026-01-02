@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { apiCreateCustomer, apiSearchCustomers, type CustomerDTO } from "../../api/loyalty";
+import { apiCreateCustomer, apiSearchCustomers, apiDeleteCustomer, type CustomerDTO } from "../../api/loyalty";
 import { apiLinkCustomerToOrder, apiUnlinkCustomerFromOrder, type OrderDTO } from "../../api/pos/orders";
 
 function normalizePhoneToE164NL(input: string): string | null {
@@ -192,6 +192,24 @@ export default function CustomerModal({ open, orderId, customer, onClose, onOrde
             <div style={{ display: "flex", gap: 8 }}>
               <button className="btn" onClick={() => setTab("search")}>Zoek andere klant</button>
               <button className="btn danger" disabled={!orderId} onClick={() => orderId && unlink(orderId!)}>Loskoppelen van bon</button>
+              <button className="btn danger" onClick={async () => {
+                if (!customer?.id) return;
+                const ok = window.confirm("Weet je zeker dat je deze klant wilt verwijderen? (soft delete)");
+                if (!ok) return;
+                try {
+                  await apiDeleteCustomer(customer.id);
+                  // Ensure current order no longer references deleted customer
+                  if (orderId) {
+                    try {
+                      const updated = await apiUnlinkCustomerFromOrder(orderId);
+                      onOrderUpdated(updated);
+                    } catch {}
+                  }
+                  onClose();
+                } catch (e) {
+                  setError("Verwijderen mislukt");
+                }
+              }}>Verwijder klant</button>
             </div>
           </div>
         )}

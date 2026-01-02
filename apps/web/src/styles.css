@@ -159,6 +159,43 @@ body {
   transition: margin-left 160ms ease;
 }
 
+/* =========================
+   Generic Page Layouts
+========================= */
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0; /* allow inner scroll */
+}
+
+.page-header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid #e5e7eb;
+}
+
+.page-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  border: 1px solid #e5e7eb;
+  border-radius: 12px;
+  background: #fff;
+}
+.card-title { font-weight: 700; padding: 10px 12px; border-bottom: 1px solid #e5e7eb; }
+.card-body { padding: 12px; }
+
 /* Reserve space only when global bar is present */
 .has-global-bar .app-main {
   padding-bottom: calc(64px + env(safe-area-inset-bottom));

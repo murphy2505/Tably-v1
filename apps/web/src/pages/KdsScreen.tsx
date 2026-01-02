@@ -1,28 +1,32 @@
-import { useEffect, useRef, useState } from "react";
+import { apiKdsList, apiKdsSetStatus } from "../api/kds";
 import { apiTransitionOrder, type OrderDTO } from "../api/pos/orders";
-import http from "../services/http";
+import { useEffect, useMemo, useRef, useState } from "react";
+import KdsOrderDetailSheet from "../components/kds/KdsOrderDetailSheet";
+import { getTenantId } from "../services/http";
 
-function tenantId() {
-  return (import.meta as any).env.VITE_DEFAULT_TENANT_ID || "cafetaria-centrum";
+function isoDate(date: Date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
 }
 
 function formatEuro(cents: number): string {
   return new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(cents / 100);
 }
 
-async function fetchTickets(status: "SENT" | "IN_PREP" | "READY") {
-  const res = await http.get<{ orders: OrderDTO[] }>(`/core/kds/tickets?status=${status}`, { headers: { "x-tenant-id": tenantId() } });
-  return res.data.orders;
-}
-
 export default function KdsScreen() {
-  const [sent, setSent] = useState<OrderDTO[]>([]);
-  const [inPrep, setInPrep] = useState<OrderDTO[]>([]);
-  const [ready, setReady] = useState<OrderDTO[]>([]);
+  const [date, setDate] = useState<string>(() => isoDate(new Date()));
+  const [orders, setOrders] = useState<OrderDTO[]>([]);
+  const [prepMinutes, setPrepMinutes] = useState<number>(10);
+  const [connected, setConnected] = useState<boolean>(false);
   const [acting, setActing] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [checkedLines, setCheckedLines] = useState<Map<string, Set<string>>>(new Map());
   const [tick, setTick] = useState<number>(Date.now());
+  const [filterSource, setFilterSource] = useState<"ALL" | "AFHAAL" | "WEB" | "POS">("ALL");
+  const [onlyPlanned, setOnlyPlanned] = useState<boolean>(false);
+  const [detailOrder, setDetailOrder] = useState<OrderDTO | null>(null);
 
   useEffect(() => {
     if (!toast) return;
@@ -36,18 +40,16 @@ export default function KdsScreen() {
   }, []);
 
   const backoffRef = useRef(1000);
+  const lastEventRef = useRef<number>(Date.now());
 
   async function loadAll() {
-    const [a, b, c] = await Promise.all([fetchTickets("SENT"), fetchTickets("IN_PREP"), fetchTickets("READY")]);
-    setSent(a);
-    setInPrep(b);
-    setReady(c);
+    const snap = await apiKdsList(date);
+    setOrders(snap.orders || []);
+    setPrepMinutes(snap.settings?.prepMinutes ?? 10);
     setCheckedLines((prev) => {
-      const keepIds = new Set([...a, ...b, ...c].map((o) => o.id));
+      const keepIds = new Set((snap.orders || []).map((o) => o.id));
       const next = new Map(prev);
-      for (const id of next.keys()) {
-        if (!keepIds.has(id)) next.delete(id);
-      }
+      for (const id of next.keys()) { if (!keepIds.has(id)) next.delete(id); }
       return next;
     });
   }
@@ -59,35 +61,50 @@ export default function KdsScreen() {
 
     function connect() {
       if (cancelled) return;
-      es = new EventSource(`/api/core/kds/stream?tenantId=${encodeURIComponent(tenantId())}`);
+      const tenantId = getTenantId() || "";
+      es = new EventSource(`/api/core/kds/stream?date=${encodeURIComponent(date)}&tenantId=${encodeURIComponent(tenantId)}`);
+      es.addEventListener("open", () => { setConnected(true); lastEventRef.current = Date.now(); });
+      es.addEventListener("snapshot", (ev: MessageEvent) => {
+        try {
+          const data = JSON.parse(ev.data || "{}");
+          setOrders(data.orders || []);
+          setPrepMinutes(data.settings?.prepMinutes ?? 10);
+          lastEventRef.current = Date.now();
+          setConnected(true);
+        } catch {}
+      });
       es.addEventListener("order", () => {
         loadAll().catch(() => {});
+        lastEventRef.current = Date.now();
+        setConnected(true);
       });
       es.onerror = () => {
-        try {
-          es && es.close();
-        } catch {}
+        try { es && es.close(); } catch {}
         const wait = backoffRef.current;
         backoffRef.current = Math.min(wait * 2, 5000);
-        setTimeout(() => {
-          if (!cancelled) connect();
-        }, wait);
+        setTimeout(() => { if (!cancelled) connect(); }, wait);
       };
     }
 
     connect();
-    return () => {
-      cancelled = true;
-      try {
-        es && es.close();
-      } catch {}
-    };
+    return () => { cancelled = true; try { es && es.close(); } catch {} };
+  }, [date]);
+
+  useEffect(() => {
+    const iv = setInterval(() => {
+      const age = Date.now() - lastEventRef.current;
+      // If no events for > 60s, show disconnected; otherwise connected
+      setConnected(age < 60000);
+    }, 5000);
+    return () => clearInterval(iv);
   }, []);
 
   async function act(id: string, to: "IN_PREP" | "READY" | "COMPLETED") {
     try {
       setActing(id + ":" + to);
-      await apiTransitionOrder(id, to as any);
+      if (to === "IN_PREP") await apiKdsSetStatus(id, "IN_PROGRESS");
+      else if (to === "READY") await apiKdsSetStatus(id, "READY");
+      else await apiTransitionOrder(id, to as any);
       await loadAll();
     } catch (e) {
       console.warn("kds transition failed", e);
@@ -97,12 +114,16 @@ export default function KdsScreen() {
     }
   }
 
+  function handleRefresh() {
+    lastEventRef.current = Date.now();
+    loadAll().catch(() => {});
+  }
+
   function toggleLine(orderId: string, lineId: string) {
     setCheckedLines((prev) => {
       const next = new Map(prev);
       const set = new Set(next.get(orderId) ?? []);
-      if (set.has(lineId)) set.delete(lineId);
-      else set.add(lineId);
+      if (set.has(lineId)) set.delete(lineId); else set.add(lineId);
       next.set(orderId, set);
       return next;
     });
@@ -124,24 +145,75 @@ export default function KdsScreen() {
     });
   }
 
+  const filtered = useMemo(() => {
+    const list = orders.filter((o) => {
+      if (onlyPlanned && !o.pickupAt) return false;
+      const src = (o.source || "").toString().toUpperCase();
+      if (filterSource === "WEB" && src !== "WEB" && src !== "WEBSHOP") return false;
+      if (filterSource === "AFHAAL" && src !== "AFHAAL") return false;
+      if (filterSource === "POS" && src !== "POS") return false;
+      return true;
+    });
+    function dueAt(o: OrderDTO): number {
+      const pick = o.pickupAt ? new Date(o.pickupAt).getTime() - prepMinutes * 60000 : null;
+      return pick ?? new Date(o.createdAt).getTime();
+    }
+    list.sort((a,b) => dueAt(a) - dueAt(b) || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+    const sent = list.filter(o => o.status === ("SENT" as any));
+    const inPrep = list.filter(o => o.status === ("IN_PREP" as any));
+    const ready = list.filter(o => o.status === ("READY" as any));
+    return { sent, inPrep, ready };
+  }, [orders, filterSource, onlyPlanned, prepMinutes]);
+
   return (
-    <div className="kds-screen" style={{ padding: 12 }}>
+    <div className="kds-screen" style={{ display: "flex", flexDirection: "column", height: "100%" }}>
       {toast && (
         <div style={{ position: "fixed", right: 16, bottom: 16, background: "#111827", color: "white", padding: "10px 14px", borderRadius: 8, boxShadow: "0 6px 16px rgba(0,0,0,0.25)", zIndex: 1001 }}>{toast}</div>
       )}
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12 }}>
-        <Column title="Nieuw" orders={sent} actionLabel="Start" onAction={(id) => act(id, "IN_PREP")} acting={acting} checkedLines={checkedLines} onToggle={toggleLine} onCheckAllOrder={(orderId, lines) => checkAll(orderId, lines)} onResetAllOrder={(orderId) => resetAll(orderId)} tick={tick} />
-        <Column title="Bezig" orders={inPrep} actionLabel="Klaar" onAction={(id) => act(id, "READY")} acting={acting} checkedLines={checkedLines} onToggle={toggleLine} onCheckAllOrder={(orderId, lines) => checkAll(orderId, lines)} onResetAllOrder={(orderId) => resetAll(orderId)} tick={tick} />
-        <Column title="Klaar" orders={ready} actionLabel="Afgehaald" onAction={(id) => act(id, "COMPLETED")} acting={acting} checkedLines={checkedLines} onToggle={toggleLine} onCheckAllOrder={(orderId, lines) => checkAll(orderId, lines)} onResetAllOrder={(orderId) => resetAll(orderId)} tick={tick} />
+      <div className="kds-top" style={{ padding: 12, borderBottom: "1px solid #e5e7eb", display: "flex", gap: 12, alignItems: "center" }}>
+        <div style={{ fontWeight: 900, fontSize: 18 }}>KDS</div>
+        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <div style={{ display: "flex", gap: 6 }}>
+          <button className={`chip ${filterSource === "ALL" ? "active" : ""}`} onClick={() => setFilterSource("ALL")}>Alle</button>
+          <button className={`chip ${filterSource === "AFHAAL" ? "active" : ""}`} onClick={() => setFilterSource("AFHAAL")}>Afhaal</button>
+          <button className={`chip ${filterSource === "WEB" ? "active" : ""}`} onClick={() => setFilterSource("WEB")}>Webshop</button>
+          <button className={`chip ${filterSource === "POS" ? "active" : ""}`} onClick={() => setFilterSource("POS")}>Balie</button>
+        </div>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+          <input type="checkbox" checked={onlyPlanned} onChange={(e) => setOnlyPlanned(e.target.checked)} /> Alleen gepland
+        </label>
+        <button className="btn" onClick={handleRefresh}>Herladen</button>
+        <span className={`status-pill ${connected ? "ready" : "error"}`}>{connected ? "Verbonden" : "Verbroken"}</span>
       </div>
+      <div className="kds-columns" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 12, padding: 12, minHeight: 0, flex: 1 }}>
+        <div style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
+          <div style={{ fontWeight: 900, marginBottom: 8, position: "sticky", top: 0, background: "#fff", zIndex: 1 }}>Nieuw</div>
+          <div style={{ overflowY: "auto", minHeight: 0 }}>
+            <Column title="" orders={filtered.sent} actionLabel="Start" onAction={(id) => act(id, "IN_PREP")} acting={acting} checkedLines={checkedLines} onToggle={toggleLine} onCheckAllOrder={(orderId, lines) => checkAll(orderId, lines)} onResetAllOrder={(orderId) => resetAll(orderId)} tick={tick} onDetails={(o) => setDetailOrder(o)} />
+          </div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
+          <div style={{ fontWeight: 900, marginBottom: 8, position: "sticky", top: 0, background: "#fff", zIndex: 1 }}>In bereiding</div>
+          <div style={{ overflowY: "auto", minHeight: 0 }}>
+            <Column title="" orders={filtered.inPrep} actionLabel="Klaar" onAction={(id) => act(id, "READY")} acting={acting} checkedLines={checkedLines} onToggle={toggleLine} onCheckAllOrder={(orderId, lines) => checkAll(orderId, lines)} onResetAllOrder={(orderId) => resetAll(orderId)} tick={tick} onDetails={(o) => setDetailOrder(o)} />
+          </div>
+        </div>
+        <div style={{ display: "flex", flexDirection: "column", minHeight: 0 }}>
+          <div style={{ fontWeight: 900, marginBottom: 8, position: "sticky", top: 0, background: "#fff", zIndex: 1 }}>Gereed</div>
+          <div style={{ overflowY: "auto", minHeight: 0 }}>
+            <Column title="" orders={filtered.ready} actionLabel="Afgehaald" onAction={(id) => act(id, "COMPLETED")} acting={acting} checkedLines={checkedLines} onToggle={toggleLine} onCheckAllOrder={(orderId, lines) => checkAll(orderId, lines)} onResetAllOrder={(orderId) => resetAll(orderId)} tick={tick} onDetails={(o) => setDetailOrder(o)} />
+          </div>
+        </div>
+      </div>
+      <KdsOrderDetailSheet open={!!detailOrder} order={detailOrder} onClose={() => setDetailOrder(null)} onRefresh={() => loadAll()} />
     </div>
   );
 }
 
-function Column({ title, orders, actionLabel, onAction, acting, checkedLines, onToggle, onCheckAllOrder, onResetAllOrder, tick }: { title: string; orders: OrderDTO[]; actionLabel: string | null; onAction: (id: string) => void; acting: string | null; checkedLines: Map<string, Set<string>>; onToggle: (orderId: string, lineId: string) => void; onCheckAllOrder: (orderId: string, lines: { id: string }[]) => void; onResetAllOrder: (orderId: string) => void; tick: number; }) {
+function Column({ title, orders, actionLabel, onAction, acting, checkedLines, onToggle, onCheckAllOrder, onResetAllOrder, tick, onDetails }: { title: string; orders: OrderDTO[]; actionLabel: string | null; onAction: (id: string) => void; acting: string | null; checkedLines: Map<string, Set<string>>; onToggle: (orderId: string, lineId: string) => void; onCheckAllOrder: (orderId: string, lines: { id: string }[]) => void; onResetAllOrder: (orderId: string) => void; tick: number; onDetails: (order: OrderDTO) => void; }) {
   return (
     <div className="kds-col">
-      <div style={{ fontWeight: 900, marginBottom: 8 }}>{title}</div>
+      {title && <div style={{ fontWeight: 900, marginBottom: 8 }}>{title}</div>}
       <div style={{ display: "grid", gap: 8 }}>
         {orders.map((o) => {
           const total = o.lines.reduce((s, l) => s + l.qty * l.priceCents, 0);
@@ -199,10 +271,11 @@ function Column({ title, orders, actionLabel, onAction, acting, checkedLines, on
                   })}
                 </div>
                 {actionLabel && (
-                  <div className="order-actions" style={{ marginTop: 8 }}>
+                  <div className="order-actions" style={{ marginTop: 8, display: "flex", gap: 8 }}>
                     <button className="btn primary" onClick={() => onAction(o.id)} disabled={acting === o.id + ":IN_PREP" || acting === o.id + ":READY" || acting === o.id + ":COMPLETED"}>
                       {actionLabel}
                     </button>
+                    <button className="btn" onClick={() => onDetails(o)}>Details</button>
                   </div>
                 )}
               </div>

@@ -3,6 +3,7 @@ import { apiUpdateOrder, type OrderDTO } from "../../api/pos/orders";
 import { apiCreateCustomer, apiSearchCustomers } from "../../api/loyalty/customers";
 import { normalizeOrder } from "../../lib/orders/bonheader";
 import { useUi } from "../../stores/uiStore";
+import { apiGetAvailability } from "../../api/planning";
 
 type Props = {
   open: boolean;
@@ -24,6 +25,7 @@ export default function AfhaalSheet({ open, onClose, order, onOrderUpdated }: Pr
 
   const [dateSel, setDateSel] = useState<string>("VANDAAG");
   const [timeSel, setTimeSel] = useState<string>("");
+  const [availability, setAvailability] = useState<Array<{ time: string; disabled: boolean; reasons: string[]; count: number }>>([]);
 
   useEffect(() => { setNote(order?.note || ""); }, [order?.id]);
   useEffect(() => { setCustName(order?.customer?.name || ""); setCustPhone(order?.customer?.phoneE164 || "+31"); }, [order?.id]);
@@ -144,12 +146,41 @@ export default function AfhaalSheet({ open, onClose, order, onOrderUpdated }: Pr
     return arr;
   }, []);
 
+  // Load planning availability for the selected date
+  useEffect(() => {
+    if (!open) return;
+    const opt = dateOptions.find(d => d.key === dateSel);
+    if (!opt) return;
+    const d = opt.date;
+    const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await apiGetAvailability(dateStr, "AFHAAL");
+        if (!alive) return;
+        setAvailability(res?.slots || []);
+      } catch (_e) {
+        setAvailability([]);
+      }
+    })();
+    return () => { alive = false; };
+  }, [open, dateSel, dateOptions]);
+
+  const disabledTimes = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of availability) {
+      if (s.disabled) set.add(s.time);
+    }
+    return set;
+  }, [availability]);
+
   if (!open) return null;
 
   function applyDateTimeSelection() {
     if (!orderId) return;
     const dateObj = dateOptions.find((d) => d.key === dateSel)?.date;
     if (!dateObj || !timeSel) return;
+    if (disabledTimes.has(timeSel)) return; // prevent saving blocked times
     const [hh, mm] = timeSel.split(":");
     const scheduled = new Date(dateObj);
     scheduled.setHours(Number(hh), Number(mm), 0, 0);
@@ -256,9 +287,18 @@ export default function AfhaalSheet({ open, onClose, order, onOrderUpdated }: Pr
                     <label>Tijd</label>
                     <select className="orders-search" value={timeSel} onChange={(e) => setTimeSel(e.target.value)}>
                       <option value="">—</option>
-                      {timeOptions.map((t) => (<option key={t} value={t}>{t}</option>))}
+                      {timeOptions.map((t) => (
+                        <option key={t} value={t} disabled={disabledTimes.has(t)}>
+                          {t}{disabledTimes.has(t) ? " (geblokkeerd)" : ""}
+                        </option>
+                      ))}
                     </select>
                   </div>
+                </div>
+              )}
+              {timeSel && disabledTimes.has(timeSel) && (
+                <div className="note" style={{ color: "#b00" }}>
+                  Gekozen tijd is geblokkeerd door planning. Kies een andere tijd.
                 </div>
               )}
               <div style={{ display: "grid", gap: 6 }}>

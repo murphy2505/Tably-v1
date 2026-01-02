@@ -12,6 +12,7 @@ export type NavItem = {
 export const NAV: NavItem[] = [
   { path: "/pos", label: "POS", icon: ShoppingCart },
   { path: "/tickets", label: "Bestellingen", icon: ClipboardList },
+  { path: "/planning", label: "Planning", icon: CalendarCheck },
   { path: "/tables", label: "Tafels", icon: ClipboardList },
   { path: "/customers", label: "Klanten", icon: UserCircle },
   { path: "/kds", label: "KDS", icon: Monitor },
@@ -47,8 +48,10 @@ export const NAV: NavItem[] = [
     label: "Instellingen",
     icon: Settings,
     children: [
+      { path: "/settings/sumup", label: "SumUp", icon: Wallet },
       { path: "/settings/personnel", label: "Personeel", icon: Users },
       { path: "/settings/hardware", label: "Hardware", icon: Wrench },
+      { path: "/settings/opening-hours", label: "Openingstijden", icon: CalendarCheck },
       { path: "/settings/callerid", label: "Caller ID", icon: Phone },
     ],
   },

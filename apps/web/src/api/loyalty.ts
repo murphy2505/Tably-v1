@@ -32,3 +32,15 @@ export async function apiCreateCustomer(payload: { name?: string; phoneE164?: st
   const res = await http.post<{ customer: CustomerDTO }>(`loyalty/customers`, payload);
   return res.data.customer;
 }
+
+export async function apiDeleteCustomer(id: string, opts?: { hard?: boolean }): Promise<void> {
+  const params = new URLSearchParams();
+  if (opts?.hard) params.set("hard", "true");
+  const qs = params.toString() ? `?${params.toString()}` : "";
+  await http.delete(`loyalty/customers/${encodeURIComponent(id)}${qs}`);
+}
+
+export async function apiLoginCustomerByEmail(email: string, name?: string): Promise<CustomerDTO> {
+  const res = await http.post<{ ok: boolean; customer: CustomerDTO }>(`loyalty/customers/login-email`, { email, name });
+  return res.data.customer;
+}

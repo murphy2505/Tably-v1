@@ -6,13 +6,14 @@ import { apiCreateOrder, apiGetOrder, apiPayOrder, apiUpdateOrder } from "../api
 import { apiPrintReceipt, apiPrintLastReceipt, apiPrintQr } from "../api/print";
 import { getPosSettings } from "../api/settings";
 import { sumupCreateCheckout, sumupPollCheckout } from "../api/payments";
+import { apiListSoloReaders, apiStartSoloPayment, apiPollSoloPayment } from "../api/payments/sumup";
 
 function formatEuro(cents: number): string {
   return new Intl.NumberFormat("nl-NL", { style: "currency", currency: "EUR" }).format(cents / 100);
 }
 
-type PayMethod = "PIN" | "CASH" | "GIFTCARD" | "SUMUP";
-type CheckoutView = "CHECKOUT_IDLE" | "CASH_HELP" | "GIFT_FLOW" | "SUMUP_WAIT" | "CHECKOUT_COMPLETE";
+type PayMethod = "PIN" | "CASH" | "GIFTCARD" | "SUMUP" | "SOLO";
+type CheckoutView = "CHECKOUT_IDLE" | "CASH_HELP" | "GIFT_FLOW" | "SUMUP_WAIT" | "SOLO_WAIT" | "CHECKOUT_COMPLETE";
 
 export type CheckoutStateV1 = { lines: { title: string; qty: number; priceCents: number; lineTotalCents: number }[]; totalCents: number };
 export type CheckoutState = { orderId: string } | CheckoutStateV1;
@@ -99,6 +100,21 @@ export default function CheckoutScreen() {
       setView("CASH_HELP");
     } else if (next === "PIN") setView("CHECKOUT_IDLE");
     else if (next === "SUMUP") setView("CHECKOUT_IDLE");
+    else if (next === "SOLO") {
+      setView("CHECKOUT_IDLE");
+      (async () => {
+        try {
+          setSoloReadersLoading(true);
+          const res = await apiListSoloReaders();
+          setSoloReaders(res.readers || []);
+          if (res.readers && res.readers.length > 0) setSelectedSoloReaderId(res.readers[0].id);
+        } catch (e: any) {
+          setSoloReaders([]);
+        } finally {
+          setSoloReadersLoading(false);
+        }
+      })();
+    }
     else setView("GIFT_FLOW");
   }
 
@@ -153,6 +169,17 @@ export default function CheckoutScreen() {
   const [sumupLastPolledAt, setSumupLastPolledAt] = useState<number | null>(null);
   const [sumupStartedAt, setSumupStartedAt] = useState<number | null>(null);
 
+  // SumUp Solo state
+  const [soloReaders, setSoloReaders] = useState<Array<{ id: string; label: string; readerId: string; status?: string }>>([]);
+  const [soloReadersLoading, setSoloReadersLoading] = useState(false);
+  const [soloReadersError, setSoloReadersError] = useState<string | null>(null);
+  const [selectedSoloReaderId, setSelectedSoloReaderId] = useState<string>("");
+  const [soloAttemptId, setSoloAttemptId] = useState<string | null>(null);
+  const soloPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [soloStatus, setSoloStatus] = useState<string | null>(null);
+  const [soloLastPolledAt, setSoloLastPolledAt] = useState<number | null>(null);
+  const [soloStartedAt, setSoloStartedAt] = useState<number | null>(null);
+
   // POS Settings
   useEffect(() => {
     let alive = true;
@@ -179,6 +206,10 @@ export default function CheckoutScreen() {
         clearInterval(sumupPollRef.current);
         sumupPollRef.current = null;
       }
+      if (soloPollRef.current) {
+        clearInterval(soloPollRef.current);
+        soloPollRef.current = null;
+      }
     };
   }, []);
 
@@ -192,7 +223,8 @@ export default function CheckoutScreen() {
       method === "PIN" ||
       (method === "CASH" && receivedCents >= totalCents) ||
       method === "GIFTCARD" ||
-      method === "SUMUP";
+      method === "SUMUP" ||
+      (method === "SOLO" && !!selectedSoloReaderId);
     if (!ok) return;
 
     let completed = false;
@@ -270,6 +302,74 @@ export default function CheckoutScreen() {
             // transient error
           }
         }, 1500);
+        return;
+      } else if (method === "SOLO") {
+        setSubmitting(false);
+        try {
+          if (!selectedSoloReaderId) {
+            setToast("Geen terminal geselecteerd");
+            return;
+          }
+          const { attemptId } = await apiStartSoloPayment(lockedOrderId, selectedSoloReaderId);
+          setSoloAttemptId(attemptId);
+          setSoloStatus("PENDING");
+          setSoloStartedAt(Date.now());
+          setSoloLastPolledAt(null);
+          setView("SOLO_WAIT");
+          if (soloPollRef.current) {
+            clearInterval(soloPollRef.current);
+            soloPollRef.current = null;
+          }
+          soloPollRef.current = setInterval(async () => {
+            try {
+              if (!attemptId) return;
+              const res = await apiPollSoloPayment(attemptId);
+              const s = res?.status || null;
+              setSoloStatus(s);
+              setSoloLastPolledAt(Date.now());
+              const started = soloStartedAt || Date.now();
+              if (Date.now() - started > 120000) {
+                if (soloPollRef.current) {
+                  clearInterval(soloPollRef.current);
+                  soloPollRef.current = null;
+                }
+                setToast("Timeout: geen bevestiging van terminal");
+                setView("CHECKOUT_IDLE");
+                return;
+              }
+              if (s === "SUCCEEDED") {
+                if (soloPollRef.current) {
+                  clearInterval(soloPollRef.current);
+                  soloPollRef.current = null;
+                }
+                try {
+                  const o = await apiGetOrder(lockedOrderId);
+                  setServerOrder({
+                    id: o.id,
+                    lines: o.lines.map((l) => ({ title: l.title, qty: l.qty, priceCents: l.priceCents })),
+                    subtotalExclVatCents: o.subtotalExclVatCents ?? 0,
+                    totalInclVatCents: o.totalInclVatCents ?? 0,
+                    vatBreakdown: o.vatBreakdown as any,
+                    receiptLabel: (o as any).receiptLabel ?? null,
+                    draftLabel: (o as any).draftLabel ?? null,
+                  });
+                } catch {}
+                setView("CHECKOUT_COMPLETE");
+              } else if (s === "FAILED" || s === "EXPIRED" || s === "CANCELED") {
+                if (soloPollRef.current) {
+                  clearInterval(soloPollRef.current);
+                  soloPollRef.current = null;
+                }
+                setToast("Betaling mislukt of afgebroken");
+                setView("CHECKOUT_IDLE");
+              }
+            } catch (_e) {
+              // transient
+            }
+          }, 1500);
+        } catch (e: any) {
+          setToast(e?.message || "Starten betaling mislukt");
+        }
         return;
       }
       try {
@@ -426,11 +526,12 @@ export default function CheckoutScreen() {
         {/* RIGHT column */}
         <section className="checkout-right">
           <div className="pay-tiles stacked">
-            <button className={`pay-tile large soft-green ${method === "CASH" ? "active" : ""}`} onClick={() => selectMethod("CASH")} disabled={view === "SUMUP_WAIT"}>Contant</button>
-            <button className={`pay-tile large soft-blue ${method === "PIN" ? "active" : ""}`} onClick={() => selectMethod("PIN")} disabled={view === "SUMUP_WAIT"}>Pin</button>
-            <button className={`pay-tile large soft-purple ${method === "GIFTCARD" ? "active" : ""}`} onClick={() => selectMethod("GIFTCARD")} disabled={view === "SUMUP_WAIT"}>Kadobon</button>
-            <button className={`pay-tile large soft-blue ${method === "SUMUP" ? "active" : ""}`} onClick={() => selectMethod("SUMUP")} disabled={view === "SUMUP_WAIT"}>SumUp</button>
-            <button className={`pay-tile large soft-purple`} onClick={markPayLater} disabled={view === "SUMUP_WAIT"}>Betaal later</button>
+            <button className={`pay-tile large soft-green ${method === "CASH" ? "active" : ""}`} onClick={() => selectMethod("CASH")} disabled={view === "SUMUP_WAIT" || view === "SOLO_WAIT"}>Contant</button>
+            <button className={`pay-tile large soft-blue ${method === "PIN" ? "active" : ""}`} onClick={() => selectMethod("PIN")} disabled={view === "SUMUP_WAIT" || view === "SOLO_WAIT"}>Pin</button>
+            <button className={`pay-tile large soft-blue ${method === "SOLO" ? "active" : ""}`} onClick={() => selectMethod("SOLO")} disabled={view === "SUMUP_WAIT" || view === "SOLO_WAIT"}>PIN (SumUp Solo)</button>
+            <button className={`pay-tile large soft-purple ${method === "GIFTCARD" ? "active" : ""}`} onClick={() => selectMethod("GIFTCARD")} disabled={view === "SUMUP_WAIT" || view === "SOLO_WAIT"}>Kadobon</button>
+            <button className={`pay-tile large soft-blue ${method === "SUMUP" ? "active" : ""}`} onClick={() => selectMethod("SUMUP")} disabled={view === "SUMUP_WAIT" || view === "SOLO_WAIT"}>SumUp (link)</button>
+            <button className={`pay-tile large soft-purple`} onClick={markPayLater} disabled={view === "SUMUP_WAIT" || view === "SOLO_WAIT"}>Betaal later</button>
           </div>
 
           <div className="pay-context">
@@ -466,6 +567,45 @@ export default function CheckoutScreen() {
               </div>
             )}
 
+            {view === "CHECKOUT_IDLE" && method === "SOLO" && (
+              <div className="gift-grid">
+                <div className="complete-title">Kies terminal</div>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <select value={selectedSoloReaderId} onChange={(e) => setSelectedSoloReaderId(e.target.value)} style={{ flex: 1 }}>
+                    {soloReaders.map((r) => (
+                      <option key={r.id} value={r.id}>{r.label || r.readerId}</option>
+                    ))}
+                  </select>
+                  <button className="btn" onClick={async () => {
+                    try {
+                      setSoloReadersLoading(true);
+                      setSoloReadersError(null);
+                      const res = await apiListSoloReaders();
+                      setSoloReaders(res.readers || []);
+                      if (res.readers && res.readers.length > 0 && !selectedSoloReaderId) setSelectedSoloReaderId(res.readers[0].id);
+                    } catch (e: any) {
+                      const data = e?.response?.data || e?.response || null;
+                      const msg = data?.message || data?.error?.message || e?.message || "Readers laden mislukt";
+                      const details = data?.details || data?.error?.details;
+                      const isDev = typeof window !== "undefined" && /^(localhost|127\.0\.0\.1)/.test(window.location.hostname);
+                      if (isDev) setSoloReadersError([msg, details && typeof details === "string" ? details : ""].filter(Boolean).join(" — "));
+                    } finally {
+                      setSoloReadersLoading(false);
+                    }
+                  }} disabled={soloReadersLoading}>{soloReadersLoading ? "Verversen…" : "Verversen"}</button>
+                </div>
+                {soloReaders.length === 0 && (
+                  <div className="pay-note">
+                    <div>Geen terminals gevonden. Controleer de koppeling onder Instellingen → SumUp.</div>
+                    {soloReadersError && (
+                      <div style={{ color: "#ef4444", marginTop: 6 }}>{soloReadersError}</div>
+                    )}
+                  </div>
+                )}
+                <div className="pay-note">Druk op Bevestig om betaling op de geselecteerde terminal te starten.</div>
+              </div>
+            )}
+
             {view === "SUMUP_WAIT" && (
               <div className="gift-grid">
                 <div className="complete-title">Wachten op SumUp betaling…</div>
@@ -489,6 +629,37 @@ export default function CheckoutScreen() {
                       if (sumupPollRef.current) {
                         clearInterval(sumupPollRef.current);
                         sumupPollRef.current = null;
+                      }
+                      lockedOrderIdRef.current = null;
+                      setView("CHECKOUT_IDLE");
+                    }}
+                  >
+                    Annuleren
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {view === "SOLO_WAIT" && (
+              <div className="gift-grid">
+                <div className="complete-title">Wachten op terminal…</div>
+                <div style={{ fontSize: 24, fontWeight: 800 }}>{formatEuro(totalCents)}</div>
+                <div style={{ opacity: 0.8 }}>
+                  Bon {serverOrder?.receiptLabel || serverOrder?.draftLabel || orderId}
+                </div>
+                <div style={{ marginTop: 8 }}>
+                  Status: <span style={{ fontWeight: 600 }}>{(soloStatus || "PENDING").toString()}</span>
+                </div>
+                <div style={{ opacity: 0.7, fontSize: 12 }}>
+                  Laatst gecheckt: {soloLastPolledAt ? new Date(soloLastPolledAt).toLocaleTimeString() : "—"}
+                </div>
+                <div style={{ marginTop: 12 }}>
+                  <button
+                    className="btn danger"
+                    onClick={() => {
+                      if (soloPollRef.current) {
+                        clearInterval(soloPollRef.current);
+                        soloPollRef.current = null;
                       }
                       lockedOrderIdRef.current = null;
                       setView("CHECKOUT_IDLE");
@@ -592,6 +763,7 @@ function methodLabel(m: PayMethod | null) {
   if (m === "PIN") return "Pin";
   if (m === "GIFTCARD") return "Cadeaubon";
   if (m === "SUMUP") return "SumUp";
+  if (m === "SOLO") return "SumUp Solo";
   return "—";
 }
 

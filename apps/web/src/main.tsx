@@ -27,6 +27,10 @@ import OrdersDashboard from "./pages/orders/OrdersDashboard";
 import OrderDetailView from "./pages/orders/OrderDetailView";
 import DayJournalPage from "./pages/DayJournalPage";
 import KdsScreen from "./pages/KdsScreen";
+import WebshopHome from "./pages/webshop/WebshopHome";
+import WebshopMenu from "./pages/webshop/WebshopMenu";
+import WebshopCart from "./pages/webshop/WebshopCart";
+import WebshopReturn from "./pages/webshop/WebshopReturn";
 
 /* Other pages */
 import Loyalty from "./pages/Loyalty";
@@ -41,6 +45,8 @@ import SettingsHardwareShell from "./pages/settings/SettingsHardwareShell";
 import SettingsPersonnelPage from "./pages/settings/SettingsPersonnelPage";
 import SettingsCallerIdPage from "./pages/settings/SettingsCallerIdPage";
 import HardwarePrintersPage from "./pages/settings/HardwarePrintersPage";
+import OpeningHoursPage from "./pages/settings/OpeningHoursPage";
+import SumUpSettingsPage from "./pages/settings/SumUpSettingsPage";
 import WebshopStatusDemo from "./pages/WebshopStatusDemo";
 import FloorplanPage from "./pages/floor/FloorplanPage";
 import TicketsPage from "./pages/tickets/TicketsPage";
@@ -53,6 +59,7 @@ import WebshopLanding from "./pages/backoffice/webshop/WebshopLanding";
 import WebshopSettingsPage from "./pages/backoffice/webshop/WebshopSettingsPage";
 import WebshopMenusPage from "./pages/backoffice/webshop/WebshopMenusPage";
 import WebshopThemePage from "./pages/backoffice/webshop/WebshopThemePage";
+import PlanningPage from "./pages/planning/PlanningPage";
 
 const root = createRoot(document.getElementById("root")!);
 
@@ -95,6 +102,13 @@ root.render(
             </Route>
             <Route path="kds" element={<KdsScreen />} />
             <Route path="day-journal" element={<DayJournalPage />} />
+            <Route path="planning" element={<PlanningPage />} />
+            {/* Webshop demo */}
+            <Route path="webshop" element={<WebshopHome />} />
+            <Route path="webshop/menu" element={<WebshopMenu />} />
+            <Route path="webshop/cart" element={<WebshopCart />} />
+            {/* Hosted checkout return */}
+            <Route path="pay/sumup/return" element={<WebshopReturn />} />
 
             {/* Assortiment */}
             <Route path="assortiment">
@@ -128,6 +142,8 @@ root.render(
               <Route path="hardware" element={<SettingsHardwareShell />}>
                 <Route path="printers" element={<HardwarePrintersPage />} />
               </Route>
+              <Route path="opening-hours" element={<OpeningHoursPage />} />
+              <Route path="sumup" element={<SumUpSettingsPage />} />
               <Route path="callerid" element={<SettingsCallerIdPage />} />
               {/* Tables management removed from Settings; use Areas */}
             </Route>

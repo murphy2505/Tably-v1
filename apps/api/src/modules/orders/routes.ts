@@ -77,8 +77,8 @@ ordersRouter.post("/core/orders/:id/transition", asyncHandler(async (req, res) =
   });
 
   console.log("[order.transition]", { orderId: id, from, to });
-  // KDS broadcast: notify streams in this tenant
-  sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, updatedAt: new Date().toISOString() });
+  // KDS broadcast: notify streams in this tenant with full order payload
+  sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, order: updated, updatedAt: new Date().toISOString() });
   return res.json({ order: updated });
 }));
 
@@ -117,7 +117,7 @@ ordersRouter.post("/core/orders/:id/void", asyncHandler(async (req, res) => {
   if (!parsed.success) return validationError(res, parsed.error.issues);
   const reason = parsed.data?.reason ?? null;
   const updated = await prisma.order.update({ where: { id }, data: { status: "VOIDED" as any, voidReason: reason } });
-  sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, updatedAt: new Date().toISOString() });
+  sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, order: updated, updatedAt: new Date().toISOString() });
   return res.json({ order: updated });
 }));
 
@@ -148,7 +148,7 @@ ordersRouter.post("/core/orders/:id/cancel", asyncHandler(async (req, res) => {
   const parsed = Body.safeParse(req.body);
   if (!parsed.success) return validationError(res, parsed.error.issues);
   const updated = await prisma.order.update({ where: { id }, data: { status: "CANCELLED" as any, cancelReason: parsed.data.reason, cancelledAt: new Date() } });
-  sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, updatedAt: new Date().toISOString() });
+  sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, order: updated, updatedAt: new Date().toISOString() });
   return res.json({ order: updated });
 }));
 
@@ -192,7 +192,7 @@ ordersRouter.post("/core/orders/:id/pay", asyncHandler(async (req, res) => {
     const finalOrder = hasReceipt ? paid : await issueReceiptNumberTx(tx as any, tenantId, id, now);
     return finalOrder;
   });
-  sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, updatedAt: new Date().toISOString() });
+  sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, order: updated, updatedAt: new Date().toISOString() });
   return res.json({ order: updated });
 }));
 
@@ -322,6 +322,7 @@ ordersRouter.post("/core/orders/:id/lines", asyncHandler(async (req, res) => {
   }
 
   const updated = await calculateAndPersistOrderTotals(tenantId, id);
+  try { sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated?.status, order: updated, updatedAt: new Date().toISOString() }); } catch {}
   return res.json({ order: updated! });
 }));
 
@@ -437,6 +438,7 @@ ordersRouter.put("/core/orders/:id", asyncHandler(async (req, res) => {
   if (parsed.data.note !== undefined) patch.note = parsed.data.note as any;
 
   const updated = await prisma.order.update({ where: { id }, data: patch, include: { lines: true, customer: true, table: { select: { id: true, name: true } } } });
+  try { sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, order: updated, updatedAt: new Date().toISOString() }); } catch {}
   return res.json({ order: updated });
 }));
 
@@ -497,8 +499,30 @@ ordersRouter.get("/core/kds/stream", asyncHandler(async (req, res) => {
   set.add(client);
   sseClients.set(tenantId, set);
 
-  // Initial comment to open stream
-  res.write(`: connected tenant ${tenantId}\n\n`);
+  // Initial snapshot for today or requested date
+  try {
+    const dateStr = (req.query.date as string | undefined) || new Date().toISOString().slice(0,10);
+    const [y,m,d] = dateStr.split("-").map((x) => Number(x));
+    const day = new Date(y, m-1, d);
+    const start = new Date(day); start.setHours(0,0,0,0);
+    const end = new Date(day); end.setHours(23,59,59,999);
+    const orders = await prisma.order.findMany({
+      where: {
+        tenantId,
+        status: { in: ["SENT", "IN_PREP", "READY"] as any },
+        OR: [
+          { pickupAt: { gte: start, lte: end } },
+          { AND: [ { pickupAt: null as any }, { createdAt: { gte: start, lte: end } } ] },
+        ],
+      },
+      orderBy: { createdAt: "asc" },
+      include: { lines: true, customer: true },
+    });
+    const cfg = await prisma.openingHours.findUnique({ where: { tenantId } });
+    const settings = { prepMinutes: cfg?.prepMinutes ?? 10, slotMinutes: cfg?.slotMinutes ?? 10 };
+    res.write(`event: snapshot\n`);
+    res.write(`data: ${JSON.stringify({ date: dateStr, orders, settings })}\n\n`);
+  } catch {}
 
   const interval = setInterval(() => {
     try {
@@ -514,6 +538,56 @@ ordersRouter.get("/core/kds/stream", asyncHandler(async (req, res) => {
       if (group.size === 0) sseClients.delete(tenantId);
     }
   });
+}));
+
+// KDS: query endpoint for initial load or polling fallback
+ordersRouter.get("/core/kds", asyncHandler(async (req, res) => {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) return validationError(res, [{ path: ["x-tenant-id"], message: "TENANT_REQUIRED" }]);
+  const dateStr = String(req.query.date || new Date().toISOString().slice(0,10));
+  const [y,m,d] = dateStr.split("-").map((x) => Number(x));
+  const day = new Date(y, m-1, d);
+  const start = new Date(day); start.setHours(0,0,0,0);
+  const end = new Date(day); end.setHours(23,59,59,999);
+  const orders = await prisma.order.findMany({
+    where: {
+      tenantId,
+      status: { in: ["SENT", "IN_PREP", "READY"] as any },
+      OR: [
+        { pickupAt: { gte: start, lte: end } },
+        { AND: [ { pickupAt: null as any }, { createdAt: { gte: start, lte: end } } ] },
+      ],
+    },
+    orderBy: { createdAt: "asc" },
+    include: { lines: true, customer: true },
+  });
+  const cfg = await prisma.openingHours.findUnique({ where: { tenantId } });
+  const settings = { prepMinutes: cfg?.prepMinutes ?? 10, slotMinutes: cfg?.slotMinutes ?? 10 };
+  return res.json({ date: dateStr, settings, orders });
+}));
+
+// KDS: map simplified status updates to canonical transitions
+ordersRouter.put("/core/orders/:id/kds-status", asyncHandler(async (req, res) => {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) return validationError(res, [{ path: ["x-tenant-id"], message: "TENANT_REQUIRED" }]);
+  const id = String(req.params.id);
+  const body = z.object({ nextStatus: z.enum(["PENDING_ACCEPT", "IN_PROGRESS", "READY"]) }).safeParse(req.body || {});
+  if (!body.success) return validationError(res, body.error.issues);
+  const map: Record<string, any> = { PENDING_ACCEPT: "SENT", IN_PROGRESS: "IN_PREP", READY: "READY" };
+  const next = map[body.data.nextStatus];
+  const existing = await prisma.order.findFirst({ where: { id, tenantId }, include: { lines: true } });
+  if (!existing) return notFound(res);
+  const from = existing.status as any;
+  const allowed = (from === "SENT" && next === "IN_PREP") || (from === "IN_PREP" && next === "READY") || (from === "READY" && next === "READY");
+  if (!allowed) return res.status(409).json({ error: { message: "INVALID_TRANSITION", from, to: next } });
+  const timestampPatch: any = {};
+  const now = new Date();
+  if (next === "SENT") timestampPatch.sentAt = now;
+  if (next === "IN_PREP") timestampPatch.inPrepAt = now;
+  if (next === "READY") timestampPatch.readyAt = now;
+  const updated = await prisma.order.update({ where: { id }, data: { status: next, ...timestampPatch }, include: { lines: true } });
+  try { sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, order: updated, updatedAt: new Date().toISOString() }); } catch {}
+  return res.json({ order: updated });
 }));
 
 // KDS: helper tickets list for a single status
@@ -533,6 +607,65 @@ ordersRouter.get("/core/kds/tickets", asyncHandler(async (req, res) => {
     include: { lines: true },
   });
   return res.json({ orders });
+}));
+
+// Accept a WEB/Webshop order: optionally set pickupAt, then transition to SENT and notify
+ordersRouter.post("/api/orders/:id/accept", asyncHandler(async (req, res) => {
+  const tenantId = getTenantIdFromRequest(req);
+  if (!tenantId) return validationError(res, [{ path: ["x-tenant-id"], message: "TENANT_REQUIRED" }]);
+
+  const id = String(req.params.id);
+  const existing = await prisma.order.findFirst({ where: { id, tenantId }, include: { lines: true, customer: true } });
+  if (!existing) return notFound(res);
+
+  // Only allow accepting non-finalized OPEN orders coming from WEB/Webshop
+  const isFinal = new Set(["PAID", "COMPLETED", "CANCELLED", "VOIDED"]).has(existing.status as any);
+  const src = (existing.source || "").toString().toUpperCase();
+  const isWeb = src === "WEB" || src === "WEBSHOP" || src === "ONLINE";
+  if (isFinal || existing.status !== ("OPEN" as any)) {
+    return res.status(409).json({ error: { message: "CANNOT_ACCEPT", status: existing.status } });
+  }
+  if (!isWeb) {
+    return res.status(409).json({ error: { message: "NOT_WEBSHOP_ORDER", source: existing.source } });
+  }
+
+  const Body = z.object({ pickupAt: z.string().nullable().optional() }).optional();
+  const parsed = Body.safeParse(req.body);
+  if (!parsed.success) return validationError(res, parsed.error.issues);
+
+  const patch: any = {};
+  if (parsed.data && Object.prototype.hasOwnProperty.call(parsed.data, "pickupAt")) {
+    const v = parsed.data?.pickupAt as any;
+    if (v === null) {
+      patch.pickupAt = null;
+    } else if (typeof v === "string") {
+      const d = new Date(v as string);
+      if (isNaN(d.getTime())) {
+        return res.status(400).json({ error: { message: "PICKUPAT_INVALID" } });
+      }
+      patch.pickupAt = d;
+    } else {
+      return res.status(400).json({ error: { message: "PICKUPAT_INVALID" } });
+    }
+  }
+
+  const now = new Date();
+  const updated = await prisma.$transaction(async (tx) => {
+    const withPickup = Object.keys(patch).length > 0 ? await tx.order.update({ where: { id }, data: patch, include: { lines: true, customer: true } }) : existing;
+    const accepted = await tx.order.update({ where: { id }, data: { status: "SENT" as any, sentAt: now }, include: { lines: true, customer: true } });
+    return accepted;
+  });
+
+  // Broadcast to KDS streams
+  sseBroadcast(tenantId, "order", { type: "ORDER_UPDATED", orderId: id, status: updated.status, updatedAt: new Date().toISOString() });
+
+  // DEV mailer stub (replace with SMTP integration):
+  try {
+    const to = updated.customer?.email || null;
+    console.log("[mailer] ACCEPT_CONFIRMATION", { tenantId, orderId: id, to, pickupAt: updated.pickupAt });
+  } catch (e) {}
+
+  return res.json({ order: updated, email: { queued: true } });
 }));
 
 // =============================
